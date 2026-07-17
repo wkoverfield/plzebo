@@ -32,7 +32,7 @@ export interface Trial {
   arm: string;
   pairId: number;
   taskId?: string;
-  /** Trials that did not complete never enter comparisons; their spend is reported separately. */
+  /** Timeouts are graded failures (spend included); only crashes are excluded, spend disclosed. */
   status?: "completed" | "crashed" | "timeout";
   pass: boolean;
   cost: CostTree;

@@ -106,17 +106,23 @@ export interface PairUpResult {
   droppedPairs: number;
 }
 
-const isCompleted = (t: Trial): boolean => (t.status ?? "completed") === "completed";
+/**
+ * Pre-registered censoring policy: a timeout is a graded FAILURE whose spend
+ * counts (excluding it would let a short timeout convert an arm's expensive
+ * successes into vanished trials). Only infra crashes are excluded, and their
+ * spend is still disclosed.
+ */
+const isComparable = (t: Trial): boolean => (t.status ?? "completed") !== "crashed";
 
 /** Join arm trials to baseline trials by pairId, completed trials only. */
 export function pairUp(armTrials: Trial[], baseTrials: Trial[]): PairUpResult {
   const baseByPair = new Map<number, Trial>();
-  for (const t of baseTrials) if (isCompleted(t)) baseByPair.set(t.pairId, t);
+  for (const t of baseTrials) if (isComparable(t)) baseByPair.set(t.pairId, t);
   const pairs: Pair[] = [];
   const matchedBase = new Set<number>();
   let dropped = 0;
   for (const a of armTrials) {
-    if (!isCompleted(a)) {
+    if (!isComparable(a)) {
       dropped++;
       continue;
     }
@@ -265,8 +271,8 @@ export function decideVerdict(v: VerdictInputs): Verdict {
 }
 
 export function summarizeArm(arm: string, trials: Trial[]): ArmSummary {
-  const done = trials.filter(isCompleted);
-  const excluded = trials.filter((t) => !isCompleted(t));
+  const done = trials.filter(isComparable);
+  const excluded = trials.filter((t) => !isComparable(t));
   const n = done.length;
   const successes = done.filter((t) => t.pass).length;
   const totalCost = done.reduce((acc, t) => acc + t.cost.totalUsd, 0);

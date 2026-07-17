@@ -1,0 +1,235 @@
+/**
+ * The trial orchestrator: runs N arms x K paired trials and writes the
+ * receipt. Design invariants, each from the adversarial review:
+ *
+ * - PRE-REGISTRATION: the spec (timeout, K, arms, oracle, policy) is hashed
+ *   BEFORE trial 1 and stamped into the receipt; a receipt whose config was
+ *   chosen after seeing data is visibly a different receipt.
+ * - INTERLEAVING: pairs run back-to-back with a seeded coin-flip order per
+ *   pair (AB or BA), so provider drift lands inside pairs where the paired
+ *   analysis absorbs it, and neither arm systematically goes first.
+ * - CACHE-COLD: the gateway strips cache_control, and every trial's task
+ *   carries a unique fixed-length nonce so byte-identical prompts cannot hit
+ *   a provider cache warmed by an earlier trial or the other arm.
+ * - CENSORING POLICY (pre-registered): timeout = graded failure, spend
+ *   included. Spawn failure or zero metered calls = crashed (excluded from
+ *   comparison, spend disclosed). Zero metered calls also flags suspected
+ *   meter bypass.
+ * - SCOPING: the receipt's claim text is generated, never free-typed, and
+ *   names the fixture, the estimand, and the single-task limitation.
+ */
+
+import { randomBytes, createHash } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { Gateway, type GatewayOptions, type TrialConfig } from "./gateway.ts";
+import { createWorkspace, type FixtureSpec } from "./fixture.ts";
+import { gradePristine, type OracleSpec, type OracleResult } from "./oracle.ts";
+import { runArmCommand, assertNotNested } from "./arm.ts";
+import { compareAll, summarizeArm, mulberry32 } from "./stats.ts";
+import type { Trial, ArmSummary, FamilyResult } from "./types.ts";
+import { DEFAULT_PRICING } from "./pricing.ts";
+
+export const PLZEBO_VERSION = "0.0.0";
+
+export interface ArmSpec {
+  /** Shell command; receives the task via $PLZEBO_TASK. */
+  cmd: string;
+  /** Model rewrite rules applied at the gateway for this arm. */
+  rewrite?: Record<string, string>;
+  cacheMode?: "cold" | "passthrough";
+}
+
+export interface RunSpec {
+  name: string;
+  fixture: FixtureSpec;
+  task: string;
+  arms: Record<string, ArmSpec>;
+  baseline: string;
+  oracle: OracleSpec;
+  k: number;
+  trialTimeoutMs: number;
+  budgetUsd?: number;
+  equivalenceMargin?: number;
+  /** Seeds pair-order coin flips and the cost bootstrap; defaults to 12345. */
+  seed?: number;
+}
+
+export interface TrialRow extends Trial {
+  order: number;
+  reason: OracleResult["reason"] | "arm_timeout" | "spawn_failed" | "zero_metered_calls";
+  meteredCalls: number;
+  armExitCode: number | null;
+}
+
+export interface Receipt {
+  plzeboVersion: string;
+  spec: RunSpec;
+  specHash: string;
+  pricingTableVersion: string;
+  policy: {
+    censoring: string;
+    cacheMode: string;
+    interleaving: string;
+  };
+  estimand: string;
+  startedAt: string;
+  finishedAt: string;
+  trials: TrialRow[];
+  summaries: ArmSummary[];
+  family: FamilyResult;
+  totalSpendUsd: number;
+}
+
+export interface RunnerDeps {
+  gatewayOptions: Omit<GatewayOptions, "budgetUsd" | "pricing"> & Pick<GatewayOptions, "pricing">;
+  /** Where receipts land; defaults to .plzebo/runs under cwd. */
+  receiptRoot?: string;
+}
+
+function canonicalHash(value: unknown): string {
+  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
+}
+
+export async function runExperiment(spec: RunSpec, deps: RunnerDeps): Promise<{ receipt: Receipt; path: string }> {
+  assertNotNested();
+  if (!spec.arms[spec.baseline]) throw new Error(`baseline arm missing from arms: ${spec.baseline}`);
+  if (spec.k < 1) throw new Error("k must be >= 1");
+
+  // Pre-registration: hash the spec before any trial runs.
+  const specHash = canonicalHash(spec);
+  const startedAt = new Date().toISOString();
+  const seed = spec.seed ?? 12345;
+  const orderRng = mulberry32(seed ^ 0x5eed);
+
+  const gateway = new Gateway({
+    ...deps.gatewayOptions,
+    pricing: deps.gatewayOptions.pricing ?? DEFAULT_PRICING,
+    budgetUsd: spec.budgetUsd,
+  });
+  await gateway.start();
+
+  const trials: TrialRow[] = [];
+  const armNames = Object.keys(spec.arms);
+
+  try {
+    for (let pairId = 0; pairId < spec.k; pairId++) {
+      // Seeded Fisher-Yates per pair: neither arm systematically runs first.
+      const order = [...armNames];
+      for (let i = order.length - 1; i > 0; i--) {
+        const j = Math.floor(orderRng() * (i + 1));
+        [order[i], order[j]] = [order[j]!, order[i]!];
+      }
+
+      for (let idx = 0; idx < order.length; idx++) {
+        const armName = order[idx]!;
+        const arm = spec.arms[armName]!;
+        const trialCfg: TrialConfig = {
+          arm: armName,
+          rewrite: arm.rewrite,
+          cacheMode: arm.cacheMode ?? "cold",
+        };
+        const reg = gateway.registerTrial(trialCfg);
+        const ws = await createWorkspace(spec.fixture);
+        // Fixed-length nonce busts provider prompt caches across trials/arms.
+        const nonce = randomBytes(6).toString("hex");
+        try {
+          const proc = await runArmCommand({
+            cmd: arm.cmd,
+            cwd: ws.dir,
+            timeoutMs: spec.trialTimeoutMs,
+            env: {
+              ANTHROPIC_BASE_URL: reg.baseUrl,
+              OPENAI_BASE_URL: `${reg.baseUrl}/v1`,
+              ANTHROPIC_API_KEY: reg.placeboKey,
+              OPENAI_API_KEY: reg.placeboKey,
+              PLZEBO_TASK: `[trial:${nonce}] ${spec.task}`,
+              PLZEBO_ARM: armName,
+              PLZEBO_PAIR: String(pairId),
+            },
+          });
+          const meteredCalls = gateway.callsFor(reg.token).length;
+          const cost = gateway.endTrial(reg.token);
+
+          let status: Trial["status"];
+          let pass = false;
+          let reason: TrialRow["reason"];
+          if (proc.spawnFailed) {
+            status = "crashed";
+            reason = "spawn_failed";
+          } else if (proc.timedOut) {
+            // Pre-registered: timeout is a graded failure, spend included.
+            status = "timeout";
+            reason = "arm_timeout";
+          } else if (meteredCalls === 0) {
+            // Suspected meter bypass or a loop that never ran; either way the
+            // trial cannot be compared honestly.
+            status = "crashed";
+            reason = "zero_metered_calls";
+          } else {
+            const graded = await gradePristine(spec.fixture, ws.dir, spec.oracle);
+            status = "completed";
+            pass = graded.pass;
+            reason = graded.reason;
+          }
+
+          trials.push({
+            arm: armName,
+            pairId,
+            order: idx,
+            status,
+            pass,
+            reason,
+            cost,
+            meteredCalls,
+            armExitCode: proc.exitCode,
+            wallMs: proc.wallMs,
+          });
+        } finally {
+          await ws.cleanup();
+        }
+      }
+    }
+  } finally {
+    await gateway.stop();
+  }
+
+  const byArm = new Map<string, Trial[]>();
+  for (const name of armNames) byArm.set(name, trials.filter((t) => t.arm === name));
+  const family = compareAll(byArm, spec.baseline, {
+    seed,
+    equivalenceMargin: spec.equivalenceMargin,
+  });
+  const summaries = armNames.map((name) => summarizeArm(name, byArm.get(name)!));
+
+  const receipt: Receipt = {
+    plzeboVersion: PLZEBO_VERSION,
+    spec,
+    specHash,
+    pricingTableVersion: (deps.gatewayOptions.pricing ?? DEFAULT_PRICING).version,
+    policy: {
+      censoring:
+        "pre-registered: timeout = graded failure with spend included; spawn failure or zero metered calls = crashed, excluded from comparison, spend disclosed",
+      cacheMode: "cold (gateway strips cache_control; per-trial nonce in task)",
+      interleaving: "pairs run back-to-back, seeded coin-flip arm order per pair",
+    },
+    estimand:
+      `Measures the cost and success of the configured loop commands under their model mappings ` +
+      `on fixture ${spec.fixture.repo}@${spec.fixture.ref} (n=${spec.k} pairs). ` +
+      `Single-task result: it does not generalize to other tasks and is not a model-capability comparison; ` +
+      `loop configurations were not tuned per-arm.`,
+    startedAt,
+    finishedAt: new Date().toISOString(),
+    trials,
+    summaries,
+    family,
+    totalSpendUsd: gateway.totalSpendUsd,
+  };
+
+  const root = deps.receiptRoot ?? join(process.cwd(), ".plzebo", "runs");
+  const dir = join(root, `${spec.name}-${startedAt.replace(/[:.]/g, "-")}`);
+  await mkdir(dir, { recursive: true });
+  const path = join(dir, "receipt.json");
+  await writeFile(path, JSON.stringify(receipt, null, 2));
+  return { receipt, path };
+}
