@@ -1,0 +1,16 @@
+{
+  "name": "placebo",
+  "version": "0.0.0",
+  "description": "Cost-parity bench for agent loops: measure $/successful-outcome across model-mixes and setups, locally, on your own keys.",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "test": "tsx --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

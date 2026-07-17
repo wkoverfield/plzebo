@@ -1,0 +1,16 @@
+node_modules/
+dist/
+*.log
+.DS_Store
+
+# per-run receipts and scratch
+.placebo/
+
+# agent tooling and private build process (never publish)
+.claude/
+.codex/
+.cursor/
+CLAUDE.md
+AGENTS.md
+docs/work-packets/
+docs/artifacts/
