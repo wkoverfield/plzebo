@@ -1,5 +1,5 @@
 {
-  "name": "placebo",
+  "name": "plzebo",
   "version": "0.0.0",
   "description": "Cost-parity bench for agent loops: measure $/successful-outcome across model-mixes and setups, locally, on your own keys.",
   "type": "module",

@@ -1,4 +1,4 @@
-# placebo
+# plzebo
 
 Cost-parity bench for agent loops.
 
@@ -11,7 +11,7 @@ Status: pre-release, under construction.
 
 ## What it measures
 
-For N arms (each a way of doing the same task), placebo runs K paired trials
+For N arms (each a way of doing the same task), plzebo runs K paired trials
 against a deterministic oracle, meters every model call at a local gateway,
 and reports:
 

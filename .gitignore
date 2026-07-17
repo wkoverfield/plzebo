@@ -4,7 +4,7 @@ dist/
 .DS_Store
 
 # per-run receipts and scratch
-.placebo/
+.plzebo/
 
 # agent tooling and private build process (never publish)
 .claude/
