@@ -254,6 +254,7 @@ test("templates: claude-cli builds an isolated, validated command; params are na
   });
   assert.match(arm.cmd, /CLAUDE_CONFIG_DIR="\$\(mktemp -d\)"/);
   assert.match(arm.cmd, /--print "\$PLZEBO_TASK"/);
+  assert.match(arm.cmd, /--strict-mcp-config --mcp-config '\{"mcpServers":\{\}\}'/);
   assert.match(arm.cmd, /--model claude-haiku-4-5/);
   assert.deepEqual(arm.rewrite, { "claude-opus-*": "claude-haiku-4-5" });
 

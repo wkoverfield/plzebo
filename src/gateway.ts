@@ -182,6 +182,8 @@ export class Gateway {
       outputTokens: c.outputTokens,
       cacheReadTokens: c.cacheReadTokens,
       cacheWriteTokens: c.cacheWriteTokens,
+      status: c.status,
+      usageSource: c.usageSource,
       usd: c.usd,
     }));
     return {

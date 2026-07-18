@@ -12,6 +12,9 @@ export interface CostNode {
   /** Cache token counts stay in the receipt so USD is recomputable from raw rows. */
   cacheReadTokens: number;
   cacheWriteTokens: number;
+  /** Upstream HTTP status: a metered 4xx/5xx explains a failed trial from the receipt alone. */
+  status: number;
+  usageSource: "reported" | "estimated" | "absent";
   usd: number;
 }
 

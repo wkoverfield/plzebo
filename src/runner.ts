@@ -69,6 +69,10 @@ export interface TrialRow extends Trial {
   reason: OracleResult["reason"] | "arm_timeout" | "spawn_failed" | "zero_metered_calls";
   meteredCalls: number;
   armExitCode: number | null;
+  /** Tails of the arm's combined stdout/stderr and the oracle command's
+   * output: a failed trial must be diagnosable from the receipt alone. */
+  armOutputTail: string;
+  oracleOutputTail: string;
 }
 
 export interface Receipt {
@@ -188,6 +192,7 @@ export async function runExperiment(spec: RunSpec, deps: RunnerDeps): Promise<{ 
           let status: Trial["status"];
           let pass = false;
           let reason: TrialRow["reason"];
+          let oracleOutputTail = "";
           if (proc.spawnFailed) {
             status = "crashed";
             reason = "spawn_failed";
@@ -205,6 +210,7 @@ export async function runExperiment(spec: RunSpec, deps: RunnerDeps): Promise<{ 
             status = "completed";
             pass = graded.pass;
             reason = graded.reason;
+            oracleOutputTail = graded.outputTail;
           }
 
           trials.push({
@@ -217,6 +223,8 @@ export async function runExperiment(spec: RunSpec, deps: RunnerDeps): Promise<{ 
             cost,
             meteredCalls,
             armExitCode: proc.exitCode,
+            armOutputTail: proc.outputTail,
+            oracleOutputTail,
             wallMs: proc.wallMs,
           });
           deps.onTrial?.(trials.length, spec.k * armNames.length, gateway.totalSpendUsd);

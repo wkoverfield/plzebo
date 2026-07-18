@@ -53,6 +53,7 @@ const claudeCli: ArmTemplate = {
     const arm: ArmSpec = {
       cmd:
         `CLAUDE_CONFIG_DIR="$(mktemp -d)" claude --print "$PLZEBO_TASK" --dangerously-skip-permissions` +
+        ` --strict-mcp-config --mcp-config '{"mcpServers":{}}'` +
         (model ? ` --model ${model}` : ""),
     };
     if (rewrite) arm.rewrite = rewrite;
@@ -77,8 +78,15 @@ const claudeSubscription: ArmTemplate = {
       throw new Error(`claude-subscription: invalid model`);
     }
     const rewrite = validatedRewrite(params.rewrite, "claude-subscription.rewrite");
+    // --strict-mcp-config with an empty set: the user's login travels with
+    // CLAUDE_CONFIG_DIR, but their MCP servers must not - tool definitions
+    // from a personal config inflated a calibration call to ~223k input
+    // tokens, and uncontrolled user tooling is a confound between arms.
     const arm: ArmSpec = {
-      cmd: `claude --print "$PLZEBO_TASK" --dangerously-skip-permissions` + (model ? ` --model ${model}` : ""),
+      cmd:
+        `claude --print "$PLZEBO_TASK" --dangerously-skip-permissions` +
+        ` --strict-mcp-config --mcp-config '{"mcpServers":{}}'` +
+        (model ? ` --model ${model}` : ""),
       auth: "passthrough",
     };
     if (rewrite) arm.rewrite = rewrite;

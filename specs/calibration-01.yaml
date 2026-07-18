@@ -16,9 +16,12 @@ fixture:
   repo: .plzebo/fixtures/py-bug-01
   ref: main
 task: "Make the failing tests in this repo pass. Run them with: python3 -m unittest discover -s tests -t . -- and do not edit the tests."
+# --strict-mcp-config with an empty set: the login travels with the user's
+# config dir, but their MCP servers must not (a personal config's tool
+# definitions inflated calibration attempt 1 to ~223k input tokens per call).
 arms:
   sonnet:
-    cmd: 'claude --print "$PLZEBO_TASK" --dangerously-skip-permissions --model claude-sonnet-5'
+    cmd: claude --print "$PLZEBO_TASK" --dangerously-skip-permissions --strict-mcp-config --mcp-config '{"mcpServers":{}}' --model claude-sonnet-5
     auth: passthrough
 baseline: sonnet
 oracle:

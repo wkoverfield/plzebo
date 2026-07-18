@@ -111,6 +111,11 @@ test("a genuine receipt verifies clean, including usd-from-tokens with cache cou
   const node = receipt.trials[0]!.cost.nodes[0]!;
   assert.equal(node.cacheReadTokens, 40);
   assert.equal(node.cacheWriteTokens, 10);
+  // And per-call status plus output tails: failures diagnose from the receipt alone.
+  assert.equal(node.status, 200);
+  assert.equal(node.usageSource, "reported");
+  assert.equal(typeof receipt.trials[0]!.armOutputTail, "string");
+  assert.ok(receipt.trials.some((t) => t.oracleOutputTail !== undefined));
 });
 
 test("each class of tampering is caught and named", () => {

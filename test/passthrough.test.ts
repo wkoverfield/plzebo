@@ -221,5 +221,10 @@ test("spec + templates: auth is validated; claude-subscription builds a passthro
   assert.equal(arm.auth, "passthrough");
   assert.match(arm.cmd, /--model claude-sonnet-5/);
   assert.ok(!arm.cmd.includes("CLAUDE_CONFIG_DIR"), "subscription arm must keep the user's login reachable");
+  assert.match(
+    arm.cmd,
+    /--strict-mcp-config --mcp-config '\{"mcpServers":\{\}\}'/,
+    "user MCP servers are a cost confound and must not load into arms",
+  );
   assert.throws(() => ARM_TEMPLATES["claude-subscription"]!.build({ model: "bad model" }), /invalid model/);
 });
