@@ -6,7 +6,8 @@
   "license": "MIT",
   "scripts": {
     "test": "tsx --test test/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "cli": "tsx src/cli.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
