@@ -180,6 +180,8 @@ export class Gateway {
       model: c.model,
       inputTokens: c.inputTokens,
       outputTokens: c.outputTokens,
+      cacheReadTokens: c.cacheReadTokens,
+      cacheWriteTokens: c.cacheWriteTokens,
       usd: c.usd,
     }));
     return {

@@ -9,6 +9,9 @@ export interface CostNode {
   model: string;
   inputTokens: number;
   outputTokens: number;
+  /** Cache token counts stay in the receipt so USD is recomputable from raw rows. */
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
   usd: number;
 }
 

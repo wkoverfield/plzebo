@@ -111,7 +111,7 @@ export class RunCancelledError extends Error {
   }
 }
 
-function canonicalHash(value: unknown): string {
+export function canonicalHash(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 

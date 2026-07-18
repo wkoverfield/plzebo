@@ -13,18 +13,24 @@
  */
 
 import { join } from "node:path";
+import { readFile } from "node:fs/promises";
 import { loadSpec, SpecError } from "./spec.ts";
-import { runExperiment } from "./runner.ts";
+import { runExperiment, type Receipt } from "./runner.ts";
 import { estimateRun, renderEstimate, renderReceipt } from "./report.ts";
+import { verifyReceipt, renderVerify } from "./verify.ts";
 
 const USAGE = `usage: plzebo run <spec.yaml|spec.json> [options]
+       plzebo verify <receipt.json>
 
-options:
+run options:
   --estimate           print the cost estimate and exit; runs nothing, spends nothing
   --budget <usd>       budget in USD (overrides spec.budgetUsd); the gateway
                        stops the run once metered spend reaches it
   --receipt-root <dir> where receipts are written (default .plzebo/runs)
   --json               print the receipt JSON to stdout instead of the table
+
+verify recomputes a receipt's stats, verdicts, and cost totals from its raw
+trial rows and reports any divergence; exit 1 on mismatch.
 `;
 
 interface CliIo {
@@ -70,6 +76,23 @@ export async function cliMain(argv: string[], io: CliIo): Promise<number> {
   if (!command || command === "--help" || command === "-h" || command === "help") {
     io.out(USAGE);
     return command ? 0 : 2;
+  }
+  if (command === "verify") {
+    const receiptPath = rest[0];
+    if (!receiptPath || rest.length > 1) {
+      io.err(`verify takes exactly one receipt path\n\n${USAGE}`);
+      return 2;
+    }
+    let receipt: Receipt;
+    try {
+      receipt = JSON.parse(await readFile(receiptPath, "utf8")) as Receipt;
+    } catch (err) {
+      io.err(`could not read receipt ${receiptPath}: ${String(err)}`);
+      return 1;
+    }
+    const result = verifyReceipt(receipt);
+    io.out(renderVerify(receiptPath, result));
+    return result.ok ? 0 : 1;
   }
   if (command !== "run") {
     io.err(`unknown command: ${command}\n\n${USAGE}`);
