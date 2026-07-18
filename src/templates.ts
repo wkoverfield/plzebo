@@ -60,8 +60,35 @@ const claudeCli: ArmTemplate = {
   },
 };
 
+/**
+ * The claude-subscription arm: Claude Code headless on the user's own
+ * logged-in subscription. No API credits are spent; the gateway meters
+ * tokens through the base-URL redirect and forwards the login credential
+ * untouched (passthrough auth), so USD in the receipt is imputed at
+ * pricing-table rates. The real budget consumed is the plan's usage window.
+ */
+const claudeSubscription: ArmTemplate = {
+  id: "claude-subscription",
+  description:
+    "Claude Code in headless print mode on the user's logged-in subscription (no API credits; USD imputed from metered tokens). Params: model (optional), rewrite (optional pattern->model mapping applied at the gateway).",
+  build(params) {
+    const model = params.model;
+    if (model !== undefined && (typeof model !== "string" || !MODEL_RE.test(model))) {
+      throw new Error(`claude-subscription: invalid model`);
+    }
+    const rewrite = validatedRewrite(params.rewrite, "claude-subscription.rewrite");
+    const arm: ArmSpec = {
+      cmd: `claude --print "$PLZEBO_TASK" --dangerously-skip-permissions` + (model ? ` --model ${model}` : ""),
+      auth: "passthrough",
+    };
+    if (rewrite) arm.rewrite = rewrite;
+    return arm;
+  },
+};
+
 export const ARM_TEMPLATES: Record<string, ArmTemplate> = {
   [claudeCli.id]: claudeCli,
+  [claudeSubscription.id]: claudeSubscription,
 };
 
 /**

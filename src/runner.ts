@@ -38,6 +38,15 @@ export interface ArmSpec {
   /** Model rewrite rules applied at the gateway for this arm. */
   rewrite?: Record<string, string>;
   cacheMode?: "cold" | "passthrough";
+  /**
+   * "placebo" (default): arm gets a placebo key, gateway swaps the real
+   * provider key. "passthrough": arm authenticates with its own credential
+   * (e.g. a logged-in Claude Code subscription); the gateway forwards it and
+   * meters as usual. USD for passthrough arms is imputed at pricing-table
+   * rates; the marginal cost to a subscription is $0 and tokens are the
+   * ground truth.
+   */
+  auth?: "placebo" | "passthrough";
 }
 
 export interface RunSpec {
@@ -71,6 +80,7 @@ export interface Receipt {
     censoring: string;
     cacheMode: string;
     interleaving: string;
+    auth: string;
   };
   estimand: string;
   startedAt: string;
@@ -145,25 +155,32 @@ export async function runExperiment(spec: RunSpec, deps: RunnerDeps): Promise<{ 
           arm: armName,
           rewrite: arm.rewrite,
           cacheMode: arm.cacheMode ?? "cold",
+          auth: arm.auth ?? "placebo",
         };
         const reg = gateway.registerTrial(trialCfg);
         const ws = await createWorkspace(spec.fixture);
         // Fixed-length nonce busts provider prompt caches across trials/arms.
         const nonce = randomBytes(6).toString("hex");
+        const armEnv: Record<string, string> = {
+          ANTHROPIC_BASE_URL: reg.baseUrl,
+          OPENAI_BASE_URL: `${reg.baseUrl}/v1`,
+          PLZEBO_TASK: `[trial:${nonce}] ${spec.task}`,
+          PLZEBO_ARM: armName,
+          PLZEBO_PAIR: String(pairId),
+        };
+        if ((arm.auth ?? "placebo") === "placebo") {
+          // Passthrough arms must NOT get these: a client that prefers an
+          // env API key over its own login would send the placebo key
+          // upstream and 401.
+          armEnv.ANTHROPIC_API_KEY = reg.placeboKey;
+          armEnv.OPENAI_API_KEY = reg.placeboKey;
+        }
         try {
           const proc = await runArmCommand({
             cmd: arm.cmd,
             cwd: ws.dir,
             timeoutMs: spec.trialTimeoutMs,
-            env: {
-              ANTHROPIC_BASE_URL: reg.baseUrl,
-              OPENAI_BASE_URL: `${reg.baseUrl}/v1`,
-              ANTHROPIC_API_KEY: reg.placeboKey,
-              OPENAI_API_KEY: reg.placeboKey,
-              PLZEBO_TASK: `[trial:${nonce}] ${spec.task}`,
-              PLZEBO_ARM: armName,
-              PLZEBO_PAIR: String(pairId),
-            },
+            env: armEnv,
           });
           const meteredCalls = gateway.callsFor(reg.token).length;
           const cost = gateway.endTrial(reg.token);
@@ -212,6 +229,7 @@ export async function runExperiment(spec: RunSpec, deps: RunnerDeps): Promise<{ 
     await gateway.stop();
   }
 
+  const passthroughArms = armNames.filter((n) => (spec.arms[n]!.auth ?? "placebo") === "passthrough");
   const byArm = new Map<string, Trial[]>();
   for (const name of armNames) byArm.set(name, trials.filter((t) => t.arm === name));
   const family = compareAll(byArm, spec.baseline, {
@@ -230,12 +248,20 @@ export async function runExperiment(spec: RunSpec, deps: RunnerDeps): Promise<{ 
         "pre-registered: timeout = graded failure with spend included; spawn failure or zero metered calls = crashed, excluded from comparison, spend disclosed",
       cacheMode: "cold (gateway strips cache_control; per-trial nonce in task)",
       interleaving: "pairs run back-to-back, seeded coin-flip arm order per pair",
+      auth:
+        passthroughArms.length === 0
+          ? "placebo-key metering on all arms"
+          : `placebo-key metering; passthrough (own-credential) arms: ${passthroughArms.join(", ")} - ` +
+            `USD imputed at pricing-table rates, marginal cost to a subscription is $0, tokens are the ground truth`,
     },
     estimand:
       `Measures the cost and success of the configured loop commands under their model mappings ` +
       `on fixture ${spec.fixture.repo}@${spec.fixture.ref} (n=${spec.k} pairs). ` +
       `Single-task result: it does not generalize to other tasks and is not a model-capability comparison; ` +
-      `loop configurations were not tuned per-arm.`,
+      `loop configurations were not tuned per-arm.` +
+      (passthroughArms.length > 0
+        ? ` USD on arm(s) ${passthroughArms.join(", ")} is imputed at pricing-table rates from metered tokens, not billed spend.`
+        : ""),
     startedAt,
     finishedAt: new Date().toISOString(),
     trials,

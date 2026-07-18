@@ -123,8 +123,12 @@ export async function cliMain(argv: string[], io: CliIo): Promise<number> {
 
   const anthropicKey = io.env.ANTHROPIC_API_KEY;
   const openaiKey = io.env.OPENAI_API_KEY;
-  if (!anthropicKey && !openaiKey) {
-    io.err(`no provider keys found: set ANTHROPIC_API_KEY and/or OPENAI_API_KEY in the environment`);
+  const needsRealKeys = Object.values(spec.arms).some((a) => (a.auth ?? "placebo") === "placebo");
+  if (needsRealKeys && !anthropicKey && !openaiKey) {
+    io.err(
+      `no provider keys found: set ANTHROPIC_API_KEY and/or OPENAI_API_KEY, ` +
+        `or use auth: passthrough arms (own-credential, e.g. a logged-in Claude Code subscription)`,
+    );
     return 2;
   }
 

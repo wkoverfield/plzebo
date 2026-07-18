@@ -42,6 +42,19 @@ export interface TrialConfig {
   /** Rewrite rules: pattern ("claude-opus-*" or exact) -> concrete model. */
   rewrite?: Record<string, string>;
   cacheMode?: "cold" | "passthrough";
+  /**
+   * "placebo" (default): the arm holds only a placebo key; the gateway swaps
+   * in the real provider key on forward. "passthrough": the arm authenticates
+   * with its own credential (subscription OAuth, e.g. a logged-in Claude
+   * Code) and the gateway forwards it untouched. Metering, rewrite, and
+   * budget behave identically; USD on passthrough arms is imputed at
+   * pricing-table rates (marginal cost to a subscription is $0; tokens stay
+   * the ground truth). Passthrough trades away the fail-loud bypass
+   * guarantee: the arm's credential also works against the provider
+   * directly, so coverage rests on the base-URL redirect plus the
+   * zero-metered-calls guard.
+   */
+  auth?: "placebo" | "passthrough";
 }
 
 export interface RegisteredTrial {
@@ -199,18 +212,34 @@ export class Gateway {
       return;
     }
 
-    // Placebo-key enforcement: the only credential this gateway accepts for a
-    // trial is its own issued key; anything else is a leak or a stray.
     const placeboKey = `sk-placebo-${token}`;
     const provider: "anthropic" | "openai" = path.startsWith("/v1/messages") ? "anthropic" : "openai";
-    const presented =
-      provider === "anthropic"
-        ? (req.headers["x-api-key"] as string | undefined)
-        : (req.headers.authorization ?? "").replace(/^Bearer\s+/i, "") || undefined;
-    if (presented !== placeboKey) {
-      res.writeHead(401, { "content-type": "application/json" });
-      res.end(JSON.stringify({ error: { type: "bad_placebo_key", message: "request must authenticate with this trial's placebo key" } }));
-      return;
+    const authMode = state.config.auth ?? "placebo";
+    const presentedApiKey = req.headers["x-api-key"] as string | undefined;
+    const presentedBearer = (req.headers.authorization ?? "").replace(/^Bearer\s+/i, "") || undefined;
+    if (authMode === "placebo") {
+      // Placebo-key enforcement: the only credential this gateway accepts for
+      // the trial is its own issued key; anything else is a leak or a stray.
+      const presented = provider === "anthropic" ? presentedApiKey : presentedBearer;
+      if (presented !== placeboKey) {
+        res.writeHead(401, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: { type: "bad_placebo_key", message: "request must authenticate with this trial's placebo key" } }));
+        return;
+      }
+    } else {
+      // Passthrough: the arm must present its OWN credential; a placebo key
+      // arriving here is a misconfigured arm, not a meterable call.
+      const any = presentedApiKey ?? presentedBearer;
+      if (!any) {
+        res.writeHead(401, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: { type: "missing_credential", message: "passthrough trial requires the arm's own credential" } }));
+        return;
+      }
+      if (any.startsWith("sk-placebo-")) {
+        res.writeHead(401, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: { type: "placebo_key_in_passthrough", message: "passthrough trial got a placebo key; the arm has no real credential" } }));
+        return;
+      }
     }
 
     if (this.opts.budgetUsd !== undefined && this.spentUsd >= this.opts.budgetUsd) {
@@ -269,8 +298,16 @@ export class Gateway {
         headers[k] = v;
       }
     }
-    if (provider === "anthropic") headers["x-api-key"] = realKey ?? "";
-    else headers.authorization = `Bearer ${realKey ?? ""}`;
+    if (authMode === "passthrough") {
+      // Forward the arm's credential exactly as presented (subscription
+      // OAuth arrives as an Authorization bearer, API keys as x-api-key).
+      if (typeof req.headers["x-api-key"] === "string") headers["x-api-key"] = req.headers["x-api-key"];
+      if (typeof req.headers.authorization === "string") headers.authorization = req.headers.authorization;
+    } else if (provider === "anthropic") {
+      headers["x-api-key"] = realKey ?? "";
+    } else {
+      headers.authorization = `Bearer ${realKey ?? ""}`;
+    }
     const outBody = body ? JSON.stringify(body) : rawBody;
     if (outBody) headers["content-type"] = "application/json";
 

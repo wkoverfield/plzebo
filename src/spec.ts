@@ -191,7 +191,14 @@ function validateArm(name: string, raw: unknown): ArmSpec {
     }
     arm.cacheMode = cacheMode;
   }
-  const known = new Set(["cmd", "rewrite", "cacheMode"]);
+  const auth = raw.auth;
+  if (auth !== undefined && auth !== null) {
+    if (auth !== "placebo" && auth !== "passthrough") {
+      throw new SpecError(`arms.${name}.auth must be "placebo" or "passthrough"`);
+    }
+    arm.auth = auth;
+  }
+  const known = new Set(["cmd", "rewrite", "cacheMode", "auth"]);
   for (const k of Object.keys(raw)) {
     if (!known.has(k)) throw new SpecError(`arms.${name}.${k} is not a recognized arm field`);
   }

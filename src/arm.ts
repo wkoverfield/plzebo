@@ -8,8 +8,12 @@
 
 import { spawn } from "node:child_process";
 
-/** Env vars inherited from the host; everything else is dropped. */
-const BASE_ENV_ALLOWLIST = ["PATH", "HOME", "TMPDIR", "LANG", "TERM", "SHELL", "USER"];
+/**
+ * Env vars inherited from the host; everything else is dropped.
+ * CLAUDE_CONFIG_DIR passes through so passthrough (subscription-auth) arms
+ * find their login; placebo arms neutralize it in their own commands.
+ */
+const BASE_ENV_ALLOWLIST = ["PATH", "HOME", "TMPDIR", "LANG", "TERM", "SHELL", "USER", "CLAUDE_CONFIG_DIR"];
 
 export const MAX_DEPTH = 1;
 

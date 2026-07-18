@@ -1,10 +1,15 @@
-# Calibration run: ONE trial of one claude-cli arm on py-bug-01, to measure
-# real $/trial before any K>1 run is priced. Run from the repo root:
+# Calibration run: ONE trial of one claude-subscription arm on py-bug-01, to
+# measure real tokens/trial (and imputed $/trial) before any K>1 run is
+# priced. Runs on the logged-in Claude Code subscription: no API credits are
+# spent; the cost is a slice of the plan's usage window. Run from the repo
+# root:
 #
 #   npm run fixture:build          # seeds .plzebo/fixtures/py-bug-01 (zero tokens)
 #   npm run cli -- run specs/calibration-01.yaml --estimate   # spends nothing
-#   npm run cli -- run specs/calibration-01.yaml              # SPENDS REAL TOKENS (<= budget)
+#   npm run cli -- run specs/calibration-01.yaml              # spends subscription usage
 #
+# budgetUsd caps IMPUTED spend (metered tokens priced at API list rates), so
+# it still functions as a hard token-burn kill switch.
 # The fixture path is relative to the working directory (the repo root).
 name: calibration-01
 fixture:
@@ -13,7 +18,8 @@ fixture:
 task: "Make the failing tests in this repo pass. Run them with: python3 -m unittest discover -s tests -t . -- and do not edit the tests."
 arms:
   sonnet:
-    cmd: 'CLAUDE_CONFIG_DIR="$(mktemp -d)" claude --print "$PLZEBO_TASK" --dangerously-skip-permissions --model claude-sonnet-5'
+    cmd: 'claude --print "$PLZEBO_TASK" --dangerously-skip-permissions --model claude-sonnet-5'
+    auth: passthrough
 baseline: sonnet
 oracle:
   cmd: [python3, -m, unittest, discover, -s, tests, -t, .]
