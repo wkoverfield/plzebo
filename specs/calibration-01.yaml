@@ -1,0 +1,24 @@
+# Calibration run: ONE trial of one claude-cli arm on py-bug-01, to measure
+# real $/trial before any K>1 run is priced. Run from the repo root:
+#
+#   npm run fixture:build          # seeds .plzebo/fixtures/py-bug-01 (zero tokens)
+#   npm run cli -- run specs/calibration-01.yaml --estimate   # spends nothing
+#   npm run cli -- run specs/calibration-01.yaml              # SPENDS REAL TOKENS (<= budget)
+#
+# The fixture path is relative to the working directory (the repo root).
+name: calibration-01
+fixture:
+  repo: .plzebo/fixtures/py-bug-01
+  ref: main
+task: "Make the failing tests in this repo pass. Run them with: python3 -m unittest discover -s tests -t . -- and do not edit the tests."
+arms:
+  sonnet:
+    cmd: 'CLAUDE_CONFIG_DIR="$(mktemp -d)" claude --print "$PLZEBO_TASK" --dangerously-skip-permissions --model claude-sonnet-5'
+baseline: sonnet
+oracle:
+  cmd: [python3, -m, unittest, discover, -s, tests, -t, .]
+  timeoutMs: 120000
+k: 1
+trialTimeoutMs: 600000
+budgetUsd: 3
+seed: 12345

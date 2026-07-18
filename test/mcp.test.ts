@@ -267,6 +267,6 @@ test("templates: claude-cli builds an isolated, validated command; params are na
     /invalid model/,
   );
 
-  assert.deepEqual(buildOracle("unittest-green").cmd, ["python3", "-m", "unittest", "discover", "-s", "tests"]);
+  assert.deepEqual(buildOracle("unittest-green").cmd, ["python3", "-m", "unittest", "discover", "-s", "tests", "-t", "."]);
   assert.ok(ORACLE_TEMPLATES["pytest-green"]);
 });

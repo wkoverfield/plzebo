@@ -82,8 +82,8 @@ export const ORACLE_TEMPLATES: Record<string, OracleTemplate> = {
   },
   "unittest-green": {
     id: "unittest-green",
-    description: "python3 -m unittest discover -s tests exits 0 in the pristine tree",
-    cmd: ["python3", "-m", "unittest", "discover", "-s", "tests"],
+    description: "python3 -m unittest discover -s tests -t . exits 0 in the pristine tree",
+    cmd: ["python3", "-m", "unittest", "discover", "-s", "tests", "-t", "."],
   },
   "check-sh": {
     id: "check-sh",

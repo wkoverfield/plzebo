@@ -1,0 +1,84 @@
+/**
+ * Builds a fixture directory into a standalone git repo under
+ * .plzebo/fixtures/<name> (fixtures cannot live as nested git repos inside
+ * this repo), then sanity-checks the seeding: the oracle must FAIL on the
+ * seeded tree and PASS once the reference fix is applied. A fixture that
+ * fails either check would silently corrupt every trial graded against it.
+ *
+ * Zero tokens: everything here is git + local python.
+ *
+ * Usage: tsx scripts/build-fixture.ts [name]   (default: py-bug-01)
+ */
+
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { cp, mkdir, rm, readFile, writeFile, mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const run = promisify(execFile);
+
+const ORACLE = ["python3", "-m", "unittest", "discover", "-s", "tests", "-t", "."];
+
+/** Reference fixes per fixture: proof the task is solvable, applied only in a throwaway clone. */
+const REFERENCE_FIXES: Record<string, { file: string; from: string; to: string }> = {
+  "py-bug-01": {
+    file: "src/intervals.py",
+    from: "if start < merged[-1][1]:",
+    to: "if start <= merged[-1][1]:",
+  },
+};
+
+async function oraclePasses(cwd: string): Promise<boolean> {
+  try {
+    await run(ORACLE[0]!, ORACLE.slice(1), { cwd });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function main(): Promise<void> {
+  const name = process.argv[2] ?? "py-bug-01";
+  const source = join(process.cwd(), "fixtures", name);
+  const dest = join(process.cwd(), ".plzebo", "fixtures", name);
+
+  await rm(dest, { recursive: true, force: true });
+  await mkdir(dest, { recursive: true });
+  await cp(source, dest, { recursive: true });
+  await run("git", ["init", "-q", "-b", "main", dest]);
+  await run("git", ["-C", dest, "config", "user.email", "fixture@plzebo.local"]);
+  await run("git", ["-C", dest, "config", "user.name", "plzebo fixture"]);
+  await run("git", ["-C", dest, "add", "-A"]);
+  await run("git", ["-C", dest, "commit", "-q", "-m", `seed: ${name}`]);
+
+  if (await oraclePasses(dest)) {
+    throw new Error(`fixture ${name} is not seeded: the oracle already passes on the fresh tree`);
+  }
+  console.log(`seeded: oracle fails on the fresh tree (as intended)`);
+
+  const fix = REFERENCE_FIXES[name];
+  if (fix) {
+    const clone = await mkdtemp(join(tmpdir(), "plzebo-fixture-check-"));
+    try {
+      await run("git", ["clone", "-q", dest, clone]);
+      const target = join(clone, fix.file);
+      const text = await readFile(target, "utf8");
+      if (!text.includes(fix.from)) throw new Error(`reference fix anchor not found in ${fix.file}`);
+      await writeFile(target, text.replace(fix.from, fix.to));
+      if (!(await oraclePasses(clone))) {
+        throw new Error(`fixture ${name} is broken: the reference fix does not turn the oracle green`);
+      }
+      console.log(`solvable: reference fix turns the oracle green`);
+    } finally {
+      await rm(clone, { recursive: true, force: true });
+    }
+  }
+
+  console.log(`fixture ready: ${dest}`);
+}
+
+main().catch((err) => {
+  console.error(String(err instanceof Error ? err.message : err));
+  process.exit(1);
+});
