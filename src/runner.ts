@@ -85,6 +85,20 @@ export interface RunnerDeps {
   gatewayOptions: Omit<GatewayOptions, "budgetUsd" | "pricing"> & Pick<GatewayOptions, "pricing">;
   /** Where receipts land; defaults to .plzebo/runs under cwd. */
   receiptRoot?: string;
+  /** Progress hook, called after every graded trial. */
+  onTrial?: (done: number, total: number, spendUsd: number) => void;
+  /**
+   * Cooperative cancellation, checked between trials only: a trial in flight
+   * always completes and is paid for, so cancellation never truncates a
+   * trial into an ambiguous state.
+   */
+  signal?: AbortSignal;
+}
+
+export class RunCancelledError extends Error {
+  constructor(public readonly trialsCompleted: number, public readonly spendUsd: number) {
+    super(`run cancelled after ${trialsCompleted} trial(s), $${spendUsd.toFixed(4)} spent`);
+  }
 }
 
 function canonicalHash(value: unknown): string {
@@ -122,6 +136,9 @@ export async function runExperiment(spec: RunSpec, deps: RunnerDeps): Promise<{ 
       }
 
       for (let idx = 0; idx < order.length; idx++) {
+        if (deps.signal?.aborted) {
+          throw new RunCancelledError(trials.length, gateway.totalSpendUsd);
+        }
         const armName = order[idx]!;
         const arm = spec.arms[armName]!;
         const trialCfg: TrialConfig = {
@@ -185,6 +202,7 @@ export async function runExperiment(spec: RunSpec, deps: RunnerDeps): Promise<{ 
             armExitCode: proc.exitCode,
             wallMs: proc.wallMs,
           });
+          deps.onTrial?.(trials.length, spec.k * armNames.length, gateway.totalSpendUsd);
         } finally {
           await ws.cleanup();
         }
