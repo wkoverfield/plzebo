@@ -119,6 +119,22 @@ export function renderReceipt(receipt: Receipt): string {
     for (const claim of cmp.doNotClaim) out.push(`do not claim (${cmp.arm}): ${claim}`);
   }
 
+  const summariesByArm = new Map(summaries.map((s) => [s.arm, s]));
+  for (const cmp of family.comparisons) {
+    if (cmp.confirmK === null) continue;
+    const added = cmp.confirmK - cmp.pairsUsed;
+    const armMean = summariesByArm.get(cmp.arm)?.meanCostUsd;
+    const baseMean = summariesByArm.get(cmp.baseline)?.meanCostUsd;
+    const estCost =
+      armMean !== undefined && baseMean !== undefined && Number.isFinite(armMean) && Number.isFinite(baseMean)
+        ? ` (est +${fmtUsd((armMean + baseMean) * added)})`
+        : "";
+    out.push(
+      `to confirm (${cmp.arm}): if observed rates hold, K=${cmp.confirmK} resolves the ` +
+        `±${(cmp.equivalenceMargin * 100).toFixed(0)}pt margin - plzebo extend <receipt.json> --to-k ${cmp.confirmK}${estCost}`,
+    );
+  }
+
   const floors = family.comparisons
     .map((c) => c.resolvableLift)
     .filter((f) => Number.isFinite(f));

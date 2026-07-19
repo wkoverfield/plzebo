@@ -15,11 +15,12 @@
 import { join } from "node:path";
 import { readFile } from "node:fs/promises";
 import { loadSpec, SpecError } from "./spec.ts";
-import { runExperiment, type Receipt } from "./runner.ts";
-import { estimateRun, renderEstimate, renderReceipt } from "./report.ts";
+import { runExperiment, extendExperiment, type Receipt, type RunSpec } from "./runner.ts";
+import { estimateRun, renderEstimate, renderReceipt, fmtUsd } from "./report.ts";
 import { verifyReceipt, renderVerify } from "./verify.ts";
 
 const USAGE = `usage: plzebo run <spec.yaml|spec.json> [options]
+       plzebo extend <receipt.json> --to-k <K> [options]
        plzebo verify <receipt.json>
 
 run options:
@@ -28,6 +29,11 @@ run options:
                        stops the run once metered spend reaches it
   --receipt-root <dir> where receipts are written (default .plzebo/runs)
   --json               print the receipt JSON to stdout instead of the table
+
+extend reuses a completed run's trials and adds pairs up to K under the
+identical spec and seed, writing a new receipt that discloses the interim
+look. The base receipt must verify first, and may be extended only once.
+The budget applies to the NEW spend. Accepts run's options.
 
 verify recomputes a receipt's stats, verdicts, and cost totals from its raw
 trial rows and reports any divergence; exit 1 on mismatch.
@@ -46,6 +52,7 @@ interface RunFlags {
   budget?: number;
   receiptRoot?: string;
   json: boolean;
+  toK?: number;
 }
 
 function parseRunArgs(args: string[]): RunFlags | string {
@@ -63,12 +70,22 @@ function parseRunArgs(args: string[]): RunFlags | string {
       const v = args[++i];
       if (!v) return `--receipt-root requires a directory`;
       flags.receiptRoot = v;
+    } else if (a === "--to-k") {
+      const v = Number(args[++i]);
+      if (!Number.isInteger(v) || v < 2) return `--to-k requires an integer >= 2`;
+      flags.toK = v;
     } else if (a.startsWith("-")) return `unknown option: ${a}`;
     else if (specPath === undefined) specPath = a;
     else return `unexpected argument: ${a}`;
   }
-  if (!specPath) return `missing spec path`;
+  if (!specPath) return `missing path argument`;
   return { specPath, ...flags };
+}
+
+/** Provider-key consent gate shared by run and extend. */
+function missingKeys(spec: RunSpec, env: NodeJS.ProcessEnv): boolean {
+  const needsRealKeys = Object.values(spec.arms).some((a) => (a.auth ?? "placebo") === "placebo");
+  return needsRealKeys && !env.ANTHROPIC_API_KEY && !env.OPENAI_API_KEY;
 }
 
 export async function cliMain(argv: string[], io: CliIo): Promise<number> {
@@ -94,6 +111,81 @@ export async function cliMain(argv: string[], io: CliIo): Promise<number> {
     io.out(renderVerify(receiptPath, result));
     return result.ok ? 0 : 1;
   }
+  if (command === "extend") {
+    const flags = parseRunArgs(rest);
+    if (typeof flags === "string") {
+      io.err(`${flags}\n\n${USAGE}`);
+      return 2;
+    }
+    if (flags.toK === undefined) {
+      io.err(`extend requires --to-k <K>\n\n${USAGE}`);
+      return 2;
+    }
+    let base: Receipt;
+    try {
+      base = JSON.parse(await readFile(flags.specPath, "utf8")) as Receipt;
+    } catch (err) {
+      io.err(`could not read receipt ${flags.specPath}: ${String(err)}`);
+      return 1;
+    }
+    // A receipt that does not reproduce from its own rows is not a base to
+    // build more spend on.
+    const check = verifyReceipt(base);
+    if (!check.ok) {
+      io.err(renderVerify(flags.specPath, check));
+      io.err(`refusing to extend a receipt that does not reproduce from its raw rows`);
+      return 1;
+    }
+    const spec = { ...base.spec, k: flags.toK };
+    if (flags.budget !== undefined) spec.budgetUsd = flags.budget;
+
+    const addedPairs = flags.toK - base.spec.k;
+    const armNames = Object.keys(spec.arms);
+    io.out(`extend - ${spec.name}: K=${base.spec.k} -> ${flags.toK} (+${addedPairs} pair(s), +${addedPairs * armNames.length} trial(s))`);
+    for (const s of base.summaries) {
+      if (Number.isFinite(s.meanCostUsd)) {
+        io.out(`  ${s.arm}: ~${fmtUsd(s.meanCostUsd)}/trial x ${addedPairs} = ~${fmtUsd(s.meanCostUsd * addedPairs)} (from the base receipt)`);
+      }
+    }
+    io.out(`  budget for the ADDED spend: ${spec.budgetUsd !== undefined ? fmtUsd(spec.budgetUsd) : "NOT SET"}`);
+    io.out(`  (estimate from the base receipt; no tokens were spent)`);
+    if (flags.estimate) return 0;
+
+    if (spec.budgetUsd === undefined) {
+      io.err(`refusing to extend without a budget: set --budget (it caps the added spend at the gateway)`);
+      return 2;
+    }
+    if (missingKeys(spec, io.env)) {
+      io.err(`no provider keys found: set ANTHROPIC_API_KEY and/or OPENAI_API_KEY, or use auth: passthrough arms`);
+      return 2;
+    }
+    io.out("");
+    const baseForRun = { ...base, spec: { ...spec, k: base.spec.k } };
+    let result;
+    try {
+      result = await extendExperiment(baseForRun, flags.toK, {
+        gatewayOptions: {
+          upstreams: {
+            anthropic: io.env.PLZEBO_ANTHROPIC_UPSTREAM ?? "https://api.anthropic.com",
+            openai: io.env.PLZEBO_OPENAI_UPSTREAM ?? "https://api.openai.com",
+          },
+          keys: { anthropic: io.env.ANTHROPIC_API_KEY, openai: io.env.OPENAI_API_KEY },
+        },
+        receiptRoot: flags.receiptRoot ?? join(io.cwd, ".plzebo", "runs"),
+      });
+    } catch (err) {
+      io.err(`extend failed: ${err instanceof Error ? err.message : String(err)}`);
+      return 1;
+    }
+    if (flags.json) {
+      io.out(JSON.stringify({ receiptPath: result.path, receipt: result.receipt }, null, 2));
+    } else {
+      io.out(renderReceipt(result.receipt));
+      io.out("");
+      io.out(`receipt: ${result.path}`);
+    }
+    return 0;
+  }
   if (command !== "run") {
     io.err(`unknown command: ${command}\n\n${USAGE}`);
     return 2;
@@ -102,6 +194,10 @@ export async function cliMain(argv: string[], io: CliIo): Promise<number> {
   const flags = parseRunArgs(rest);
   if (typeof flags === "string") {
     io.err(`${flags}\n\n${USAGE}`);
+    return 2;
+  }
+  if (flags.toK !== undefined) {
+    io.err(`--to-k belongs to the extend command\n\n${USAGE}`);
     return 2;
   }
 
@@ -146,8 +242,7 @@ export async function cliMain(argv: string[], io: CliIo): Promise<number> {
 
   const anthropicKey = io.env.ANTHROPIC_API_KEY;
   const openaiKey = io.env.OPENAI_API_KEY;
-  const needsRealKeys = Object.values(spec.arms).some((a) => (a.auth ?? "placebo") === "placebo");
-  if (needsRealKeys && !anthropicKey && !openaiKey) {
+  if (missingKeys(spec, io.env)) {
     io.err(
       `no provider keys found: set ANTHROPIC_API_KEY and/or OPENAI_API_KEY, ` +
         `or use auth: passthrough arms (own-credential, e.g. a logged-in Claude Code subscription)`,

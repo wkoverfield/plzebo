@@ -80,10 +80,27 @@ export interface TrialRow extends Trial {
   protectedViolations: string[];
 }
 
+/**
+ * Provenance of a pilot-then-extend run. Extending after looking at pilot
+ * results is an interim look; fixed-n intervals are still reported, so the
+ * look is DISCLOSED here rather than hidden, and a receipt may be extended
+ * only once (chained extensions multiply interim looks into p-hacking;
+ * anytime-valid sequential bounds are future work).
+ */
+export interface ExtensionMeta {
+  baseSpecHash: string;
+  baseReceiptHash: string;
+  pilotK: number;
+  finalK: number;
+  baseSpendUsd: number;
+  disclosure: string;
+}
+
 export interface Receipt {
   plzeboVersion: string;
   spec: RunSpec;
   specHash: string;
+  extension?: ExtensionMeta;
   pricingTableVersion: string;
   policy: {
     censoring: string;
@@ -124,10 +141,22 @@ export function canonicalHash(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
-export async function runExperiment(spec: RunSpec, deps: RunnerDeps): Promise<{ receipt: Receipt; path: string }> {
+interface ResumeState {
+  priorTrials: TrialRow[];
+  pilotK: number;
+  baseSpendUsd: number;
+  extension: ExtensionMeta;
+}
+
+export async function runExperiment(
+  spec: RunSpec,
+  deps: RunnerDeps,
+  resume?: ResumeState,
+): Promise<{ receipt: Receipt; path: string }> {
   assertNotNested();
   if (!spec.arms[spec.baseline]) throw new Error(`baseline arm missing from arms: ${spec.baseline}`);
   if (spec.k < 1) throw new Error("k must be >= 1");
+  const startPair = resume?.pilotK ?? 0;
 
   // Pre-registration: hash the spec before any trial runs.
   const specHash = canonicalHash(spec);
@@ -142,7 +171,7 @@ export async function runExperiment(spec: RunSpec, deps: RunnerDeps): Promise<{ 
   });
   await gateway.start();
 
-  const trials: TrialRow[] = [];
+  const trials: TrialRow[] = resume ? [...resume.priorTrials] : [];
   const armNames = Object.keys(spec.arms);
 
   try {
@@ -153,6 +182,10 @@ export async function runExperiment(spec: RunSpec, deps: RunnerDeps): Promise<{ 
         const j = Math.floor(orderRng() * (i + 1));
         [order[i], order[j]] = [order[j]!, order[i]!];
       }
+      // Resumed pairs already ran in the base receipt; the shuffle above
+      // still consumed the rng, so an extended run's schedule is exactly
+      // what a de-novo run at the final K would have produced.
+      if (pairId < startPair) continue;
 
       for (let idx = 0; idx < order.length; idx++) {
         if (deps.signal?.aborted) {
@@ -286,8 +319,9 @@ export async function runExperiment(spec: RunSpec, deps: RunnerDeps): Promise<{ 
     trials,
     summaries,
     family,
-    totalSpendUsd: gateway.totalSpendUsd,
+    totalSpendUsd: gateway.totalSpendUsd + (resume?.baseSpendUsd ?? 0),
   };
+  if (resume) receipt.extension = resume.extension;
 
   const root = deps.receiptRoot ?? join(process.cwd(), ".plzebo", "runs");
   const dir = join(root, `${spec.name}-${startedAt.replace(/[:.]/g, "-")}`);
@@ -295,4 +329,45 @@ export async function runExperiment(spec: RunSpec, deps: RunnerDeps): Promise<{ 
   const path = join(dir, "receipt.json");
   await writeFile(path, JSON.stringify(receipt, null, 2));
   return { receipt, path };
+}
+
+/**
+ * Extend a completed run to a larger K, reusing its trials. The added pairs
+ * run under the identical spec and seed, so the combined schedule is what a
+ * de-novo run at the final K would have produced; the interim look this
+ * implies is disclosed in the receipt's extension block. spec.budgetUsd (the
+ * gateway kill switch) applies to the NEW spend only. Callers should verify
+ * the base receipt before extending; this function refuses only structural
+ * problems (k not larger, already-extended base).
+ */
+export async function extendExperiment(
+  base: Receipt,
+  toK: number,
+  deps: RunnerDeps,
+): Promise<{ receipt: Receipt; path: string }> {
+  if (base.extension) {
+    throw new Error(
+      `this receipt is already an extension (K=${base.extension.pilotK} -> ${base.extension.finalK}); ` +
+        `a receipt may be extended once - chained extensions multiply interim looks`,
+    );
+  }
+  if (!Number.isInteger(toK) || toK <= base.spec.k) {
+    throw new Error(`extension K must be an integer greater than the base run's k (${base.spec.k})`);
+  }
+  const spec: RunSpec = { ...base.spec, k: toK };
+  return runExperiment(spec, deps, {
+    priorTrials: base.trials,
+    pilotK: base.spec.k,
+    baseSpendUsd: base.totalSpendUsd,
+    extension: {
+      baseSpecHash: base.specHash,
+      baseReceiptHash: canonicalHash(base),
+      pilotK: base.spec.k,
+      finalK: toK,
+      baseSpendUsd: base.totalSpendUsd,
+      disclosure:
+        `extended once from K=${base.spec.k} to K=${toK} after an interim look at the pilot; ` +
+        `fixed-n intervals are reported with the look disclosed (anytime-valid sequential bounds are future work)`,
+    },
+  });
 }

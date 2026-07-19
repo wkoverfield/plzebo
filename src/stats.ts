@@ -316,6 +316,43 @@ export function decideVerdict(v: VerdictInputs): Verdict {
   return cheaper ? "cheaper_but_success_unresolved" : "more_expensive_but_success_unresolved";
 }
 
+/**
+ * Smallest total K that would resolve the equivalence margin AND clear the
+ * success floor, PROJECTING the observed pair-type mix forward (counts scale
+ * proportionally). A projection, not a promise: if the observed rates lean
+ * toward a real success difference, no K fits the margin and this returns
+ * null - extend and let the significance gate decide instead.
+ */
+export function suggestConfirmK(pairs: Pair[], margin: number, maxK = 500): number | null {
+  const n = pairs.length;
+  if (n === 0) return null;
+  let b = 0;
+  let c = 0;
+  let sA = 0;
+  let sB = 0;
+  for (const p of pairs) {
+    if (p.passA === 1 && p.passB === 0) b++;
+    if (p.passA === 0 && p.passB === 1) c++;
+    sA += p.passA;
+    sB += p.passB;
+  }
+  for (let K = n; K <= maxK; K++) {
+    const scale = K / n;
+    const bAdj = Math.round(b * scale) + 0.5;
+    const cAdj = Math.round(c * scale) + 0.5;
+    const nAdj = K + 1;
+    const dAdj = (bAdj - cAdj) / nAdj;
+    const varAdj = (bAdj + cAdj - ((bAdj - cAdj) * (bAdj - cAdj)) / nAdj) / (nAdj * nAdj);
+    const half = Z_95 * Math.sqrt(Math.max(0, varAdj));
+    const okMargin = dAdj - half >= -margin && dAdj + half <= margin;
+    const okFloor =
+      Math.round(sA * scale) >= MIN_SUCCESSES_FOR_COST_RULING &&
+      Math.round(sB * scale) >= MIN_SUCCESSES_FOR_COST_RULING;
+    if (okMargin && okFloor) return K;
+  }
+  return null;
+}
+
 export function summarizeArm(arm: string, trials: Trial[]): ArmSummary {
   const done = trials.filter(isComparable);
   const excluded = trials.filter((t) => !isComparable(t));
@@ -376,6 +413,12 @@ export function compareArm(
     baseSuccesses,
     alpha,
   });
+  let confirmK: number | null = null;
+  if (verdict === "inconclusive_need_more" || verdict.endsWith("_unresolved")) {
+    const k = suggestConfirmK(pairs, equivalenceMargin);
+    if (k !== null && k > pairs.length) confirmK = k;
+  }
+
   const doNotClaim: string[] = [];
   if (verdict !== "better_success" && verdict !== "worse_success") {
     doNotClaim.push("a success-rate difference between the arms");
@@ -414,6 +457,7 @@ export function compareArm(
       cost.tpsA !== null && cost.tpsB !== null && cost.tpsB !== 0
         ? (cost.tpsA - cost.tpsB) / cost.tpsB
         : null,
+    confirmK,
     verdict,
     doNotClaim,
   };

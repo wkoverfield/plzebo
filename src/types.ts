@@ -109,6 +109,10 @@ export interface ArmComparison {
   timePerSuccessDelta: Interval | null;
   /** (tps_arm - tps_base) / tps_base. Point estimate only. */
   timeParityPct: number | null;
+  /** Smallest total K projected to resolve the equivalence margin and the
+   * success floor IF observed rates hold; null when resolved, when rates
+   * lean toward a real difference, or beyond the projection horizon. */
+  confirmK: number | null;
   verdict: Verdict;
   /** Claims this data cannot support; consumers must not launder these away. */
   doNotClaim: string[];
