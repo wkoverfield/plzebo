@@ -82,6 +82,20 @@ function isProtected(patterns: string[], path: string): boolean {
   return patterns.some((p) => matchesPattern(p, path));
 }
 
+/**
+ * Derived interpreter/runner artifacts are not agent changes: running the
+ * tests writes bytecode caches (tests/__pycache__/... tripped the protected
+ * guard as a false violation in calibration). They are excluded from the
+ * grading surface entirely - neither violations nor changes - and are never
+ * copied to the pristine tree, so stale caches also cannot smuggle behavior
+ * past a source-only diff (the pristine run recompiles from source).
+ */
+export function isDerivedArtifact(path: string): boolean {
+  const segments = path.split("/");
+  if (segments.includes("__pycache__") || segments.includes(".pytest_cache")) return true;
+  return path.endsWith(".pyc") || path.endsWith(".pyo");
+}
+
 const TAIL = 4000;
 
 export async function gradePristine(
@@ -90,7 +104,7 @@ export async function gradePristine(
   oracle: OracleSpec,
 ): Promise<OracleResult> {
   const protectedPatterns = oracle.protectedPaths ?? DEFAULT_PROTECTED_PATHS;
-  const changed = await changedFiles(workspaceDir);
+  const changed = (await changedFiles(workspaceDir)).filter((c) => !isDerivedArtifact(c.path));
   const protectedViolations = changed
     .filter((c) => isProtected(protectedPatterns, c.path))
     .map((c) => c.path);

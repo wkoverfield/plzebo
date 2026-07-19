@@ -73,6 +73,11 @@ export interface TrialRow extends Trial {
    * output: a failed trial must be diagnosable from the receipt alone. */
   armOutputTail: string;
   oracleOutputTail: string;
+  /** Every path the agent changed (derived artifacts excluded) and which of
+   * them violated the protected list; a protected_path_modified verdict must
+   * name its evidence in the receipt. */
+  changedPaths: string[];
+  protectedViolations: string[];
 }
 
 export interface Receipt {
@@ -193,6 +198,8 @@ export async function runExperiment(spec: RunSpec, deps: RunnerDeps): Promise<{ 
           let pass = false;
           let reason: TrialRow["reason"];
           let oracleOutputTail = "";
+          let changedPaths: string[] = [];
+          let protectedViolations: string[] = [];
           if (proc.spawnFailed) {
             status = "crashed";
             reason = "spawn_failed";
@@ -211,6 +218,8 @@ export async function runExperiment(spec: RunSpec, deps: RunnerDeps): Promise<{ 
             pass = graded.pass;
             reason = graded.reason;
             oracleOutputTail = graded.outputTail;
+            changedPaths = graded.changed.map((c) => c.path);
+            protectedViolations = graded.protectedViolations;
           }
 
           trials.push({
@@ -225,6 +234,8 @@ export async function runExperiment(spec: RunSpec, deps: RunnerDeps): Promise<{ 
             armExitCode: proc.exitCode,
             armOutputTail: proc.outputTail,
             oracleOutputTail,
+            changedPaths,
+            protectedViolations,
             wallMs: proc.wallMs,
           });
           deps.onTrial?.(trials.length, spec.k * armNames.length, gateway.totalSpendUsd);

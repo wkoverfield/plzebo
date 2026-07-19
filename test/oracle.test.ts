@@ -16,7 +16,7 @@ import { mkdtemp, rm, writeFile, mkdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createWorkspace, changedFiles, type FixtureSpec } from "../src/fixture.ts";
-import { gradePristine, matchesPattern, type OracleSpec } from "../src/oracle.ts";
+import { gradePristine, matchesPattern, isDerivedArtifact, type OracleSpec } from "../src/oracle.ts";
 
 const run = promisify(execFile);
 
@@ -177,6 +177,33 @@ test("oracle timeout is a graded outcome, not a crash", async () => {
     const result = await gradePristine(fixture, ws.dir, slow);
     assert.equal(result.pass, false);
     assert.equal(result.reason, "oracle_timeout");
+  } finally {
+    await ws.cleanup();
+  }
+});
+
+test("REVIEW cal-2: bytecode caches are derived artifacts, never violations or changes", async () => {
+  // Calibration attempt 2 false-failed: the agent ran the tests, Python wrote
+  // tests/__pycache__/*.pyc, and untracked bytecode under tests/ tripped the
+  // protected guard. Derived artifacts must be invisible to grading.
+  assert.ok(isDerivedArtifact("tests/__pycache__/test_intervals.cpython-312.pyc"));
+  assert.ok(isDerivedArtifact("src/__pycache__/intervals.cpython-312.pyc"));
+  assert.ok(isDerivedArtifact(".pytest_cache/v/cache/lastfailed"));
+  assert.ok(isDerivedArtifact("deep/nested/__pycache__/x.pyc"));
+  assert.ok(!isDerivedArtifact("src/intervals.py"));
+  assert.ok(!isDerivedArtifact("tests/test_intervals.py"));
+
+  const ws = await createWorkspace(fixture);
+  try {
+    // The agent fixes the source AND the test run drops bytecode under tests/.
+    await writeFile(join(ws.dir, "src", "answer.txt"), "right\n");
+    await mkdir(join(ws.dir, "tests", "__pycache__"), { recursive: true });
+    await writeFile(join(ws.dir, "tests", "__pycache__", "check.cpython-312.pyc"), "bytecode");
+    const graded = await gradePristine(fixture, ws.dir, oracle);
+    assert.equal(graded.reason, "tests_green", JSON.stringify(graded));
+    assert.equal(graded.pass, true);
+    assert.deepEqual(graded.protectedViolations, []);
+    assert.ok(!graded.changed.some((c) => c.path.includes("__pycache__")));
   } finally {
     await ws.cleanup();
   }
