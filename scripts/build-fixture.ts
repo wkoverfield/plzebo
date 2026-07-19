@@ -21,12 +21,26 @@ const run = promisify(execFile);
 const ORACLE = ["python3", "-m", "unittest", "discover", "-s", "tests", "-t", "."];
 
 /** Reference fixes per fixture: proof the task is solvable, applied only in a throwaway clone. */
-const REFERENCE_FIXES: Record<string, { file: string; from: string; to: string }> = {
-  "py-bug-01": {
-    file: "src/intervals.py",
-    from: "if start < merged[-1][1]:",
-    to: "if start <= merged[-1][1]:",
-  },
+const REFERENCE_FIXES: Record<string, Array<{ file: string; from: string; to: string }>> = {
+  "py-bug-01": [
+    {
+      file: "src/intervals.py",
+      from: "if start < merged[-1][1]:",
+      to: "if start <= merged[-1][1]:",
+    },
+  ],
+  "py-bug-02": [
+    {
+      file: "src/dates.py",
+      from: "    return datetime.date(year, month, d.day)",
+      to: "    day = min(d.day, calendar.monthrange(year, month)[1])\n    return datetime.date(year, month, day)",
+    },
+    {
+      file: "src/schedule.py",
+      from: "    while occ < after:",
+      to: "    while occ <= after:",
+    },
+  ],
 };
 
 async function oraclePasses(cwd: string): Promise<boolean> {
@@ -57,19 +71,21 @@ async function main(): Promise<void> {
   }
   console.log(`seeded: oracle fails on the fresh tree (as intended)`);
 
-  const fix = REFERENCE_FIXES[name];
-  if (fix) {
+  const fixes = REFERENCE_FIXES[name];
+  if (fixes) {
     const clone = await mkdtemp(join(tmpdir(), "plzebo-fixture-check-"));
     try {
       await run("git", ["clone", "-q", dest, clone]);
-      const target = join(clone, fix.file);
-      const text = await readFile(target, "utf8");
-      if (!text.includes(fix.from)) throw new Error(`reference fix anchor not found in ${fix.file}`);
-      await writeFile(target, text.replace(fix.from, fix.to));
-      if (!(await oraclePasses(clone))) {
-        throw new Error(`fixture ${name} is broken: the reference fix does not turn the oracle green`);
+      for (const fix of fixes) {
+        const target = join(clone, fix.file);
+        const text = await readFile(target, "utf8");
+        if (!text.includes(fix.from)) throw new Error(`reference fix anchor not found in ${fix.file}`);
+        await writeFile(target, text.replace(fix.from, fix.to));
       }
-      console.log(`solvable: reference fix turns the oracle green`);
+      if (!(await oraclePasses(clone))) {
+        throw new Error(`fixture ${name} is broken: the reference fixes do not turn the oracle green`);
+      }
+      console.log(`solvable: reference fixes turn the oracle green`);
     } finally {
       await rm(clone, { recursive: true, force: true });
     }

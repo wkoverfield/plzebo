@@ -1,0 +1,35 @@
+# Pilot: K=3 paired trials, sonnet vs opus on py-bug-01, on the logged-in
+# Claude subscription (no API credits; USD imputed from metered tokens).
+#
+#   npm run cli -- run specs/pilot-01.yaml --estimate   # spends nothing
+#   npm run cli -- run specs/pilot-01.yaml              # spends subscription usage
+#
+# Each arm rewrites ALL claude-* calls to its own model at the gateway, so
+# auxiliary calls the CLI makes on its own (calibration showed a hidden
+# claude-opus-4-7 call in every run) are pinned to the arm's mix too: an
+# arm's spend is entirely the model it claims to measure.
+# baseline = opus: the verdict reads as the cheaper arm vs the incumbent.
+name: pilot-01
+fixture:
+  repo: .plzebo/fixtures/py-bug-01
+  ref: main
+task: "Make the failing tests in this repo pass. Run them with: python3 -m unittest discover -s tests -t . -- and do not edit the tests."
+arms:
+  sonnet:
+    cmd: claude --print "$PLZEBO_TASK" --dangerously-skip-permissions --strict-mcp-config --mcp-config '{"mcpServers":{}}' --model claude-sonnet-5
+    auth: passthrough
+    rewrite:
+      claude-*: claude-sonnet-5
+  opus:
+    cmd: claude --print "$PLZEBO_TASK" --dangerously-skip-permissions --strict-mcp-config --mcp-config '{"mcpServers":{}}' --model claude-opus-4-7
+    auth: passthrough
+    rewrite:
+      claude-*: claude-opus-4-7
+baseline: opus
+oracle:
+  cmd: [python3, -m, unittest, discover, -s, tests, -t, .]
+  timeoutMs: 120000
+k: 3
+trialTimeoutMs: 600000
+budgetUsd: 30
+seed: 12345
