@@ -98,6 +98,9 @@ interface Pair {
   passB: number;
   costA: number;
   costB: number;
+  /** Wall-clock ms; null when a trial predates time capture. */
+  timeA: number | null;
+  timeB: number | null;
 }
 
 export interface PairUpResult {
@@ -137,6 +140,8 @@ export function pairUp(armTrials: Trial[], baseTrials: Trial[]): PairUpResult {
       passB: b.pass ? 1 : 0,
       costA: a.cost.totalUsd,
       costB: b.cost.totalUsd,
+      timeA: a.wallMs ?? null,
+      timeB: b.wallMs ?? null,
     });
   }
   for (const id of baseByPair.keys()) if (!matchedBase.has(id)) dropped++;
@@ -177,6 +182,19 @@ function costPerSuccess(pairs: Pair[], pick: "A" | "B"): number | null {
   return succ > 0 ? cost / succ : null;
 }
 
+/** Wall-clock per success; null when any trial lacks a time or successes are zero. */
+function timePerSuccess(pairs: Pair[], pick: "A" | "B"): number | null {
+  let time = 0;
+  let succ = 0;
+  for (const p of pairs) {
+    const t = pick === "A" ? p.timeA : p.timeB;
+    if (t === null) return null;
+    time += t;
+    succ += pick === "A" ? p.passA : p.passB;
+  }
+  return succ > 0 ? time / succ : null;
+}
+
 export interface BootstrapOptions {
   B?: number;
   alpha?: number;
@@ -188,34 +206,52 @@ interface CostBootstrap {
   retainedFraction: number;
   cpsA: number | null;
   cpsB: number | null;
+  /** Time-per-success delta from the SAME resamples; null when times are absent. */
+  timeDelta: Interval | null;
+  tpsA: number | null;
+  tpsB: number | null;
 }
 
 /**
- * Paired bootstrap over pairs for the cost-per-success delta. Resamples where
- * either side has zero successes have no defined ratio; they are counted (the
- * retained fraction is disclosed in the receipt) rather than silently
- * shrinking the interval.
+ * Paired bootstrap over pairs for the cost-per-success delta, and the
+ * time-per-success delta from the same resample sequence (time is money's
+ * co-headline: same outcome, fewer dollars AND fewer minutes, or say which).
+ * Resamples where either side has zero successes have no defined ratio; they
+ * are counted (the retained fraction is disclosed in the receipt) rather than
+ * silently shrinking the interval.
  */
 export function costBootstrap(pairs: Pair[], opts: BootstrapOptions = {}): CostBootstrap {
   const { B = 5000, alpha = 0.05, seed = 12345 } = opts;
   const P = pairs.length;
   const cpsA = costPerSuccess(pairs, "A");
   const cpsB = costPerSuccess(pairs, "B");
+  const tpsA = timePerSuccess(pairs, "A");
+  const tpsB = timePerSuccess(pairs, "B");
+  const hasTime = tpsA !== null && tpsB !== null;
   if (P === 0 || cpsA === null || cpsB === null) {
-    return { delta: null, retainedFraction: 0, cpsA, cpsB };
+    return { delta: null, retainedFraction: 0, cpsA, cpsB, timeDelta: null, tpsA, tpsB };
   }
   const rnd = mulberry32(seed);
   const deltas: number[] = [];
+  const timeDeltas: number[] = [];
   const resample: Pair[] = new Array(P);
   for (let i = 0; i < B; i++) {
     for (let j = 0; j < P; j++) resample[j] = pairs[Math.floor(rnd() * P)]!;
     const a = costPerSuccess(resample, "A");
     const bb = costPerSuccess(resample, "B");
-    if (a !== null && bb !== null) deltas.push(a - bb);
+    if (a !== null && bb !== null) {
+      deltas.push(a - bb);
+      if (hasTime) {
+        const ta = timePerSuccess(resample, "A");
+        const tb = timePerSuccess(resample, "B");
+        if (ta !== null && tb !== null) timeDeltas.push(ta - tb);
+      }
+    }
   }
   const retainedFraction = deltas.length / B;
-  if (deltas.length === 0) return { delta: null, retainedFraction, cpsA, cpsB };
+  if (deltas.length === 0) return { delta: null, retainedFraction, cpsA, cpsB, timeDelta: null, tpsA, tpsB };
   deltas.sort((x, y) => x - y);
+  timeDeltas.sort((x, y) => x - y);
   return {
     delta: {
       point: cpsA - cpsB,
@@ -225,6 +261,16 @@ export function costBootstrap(pairs: Pair[], opts: BootstrapOptions = {}): CostB
     retainedFraction,
     cpsA,
     cpsB,
+    timeDelta:
+      hasTime && timeDeltas.length > 0
+        ? {
+            point: tpsA! - tpsB!,
+            lo: quantileSorted(timeDeltas, alpha / 2),
+            hi: quantileSorted(timeDeltas, 1 - alpha / 2),
+          }
+        : null,
+    tpsA,
+    tpsB,
   };
 }
 
@@ -276,6 +322,8 @@ export function summarizeArm(arm: string, trials: Trial[]): ArmSummary {
   const n = done.length;
   const successes = done.filter((t) => t.pass).length;
   const totalCost = done.reduce((acc, t) => acc + t.cost.totalUsd, 0);
+  const timesKnown = done.every((t) => t.wallMs !== undefined) && n > 0;
+  const totalTime = done.reduce((acc, t) => acc + (t.wallMs ?? 0), 0);
   return {
     arm,
     n,
@@ -283,6 +331,8 @@ export function summarizeArm(arm: string, trials: Trial[]): ArmSummary {
     successRate: n > 0 ? successes / n : NaN,
     meanCostUsd: n > 0 ? totalCost / n : NaN,
     costPerSuccess: successes > 0 ? totalCost / successes : null,
+    meanWallMs: timesKnown ? totalTime / n : null,
+    timePerSuccessMs: timesKnown && successes > 0 ? totalTime / successes : null,
     excludedTrials: excluded.length,
     excludedSpendUsd: excluded.reduce((acc, t) => acc + t.cost.totalUsd, 0),
   };
@@ -338,7 +388,7 @@ export function compareArm(
     baseSuccesses < MIN_SUCCESSES_FOR_COST_RULING
   ) {
     doNotClaim.push(
-      `any cost-per-success comparison (an arm has under ${MIN_SUCCESSES_FOR_COST_RULING} successes)`,
+      `any cost-per-success or time-per-success comparison (an arm has under ${MIN_SUCCESSES_FOR_COST_RULING} successes)`,
     );
   }
   return {
@@ -358,6 +408,11 @@ export function compareArm(
     costParityPct:
       cost.cpsA !== null && cost.cpsB !== null && cost.cpsB !== 0
         ? (cost.cpsA - cost.cpsB) / cost.cpsB
+        : null,
+    timePerSuccessDelta: cost.timeDelta,
+    timeParityPct:
+      cost.tpsA !== null && cost.tpsB !== null && cost.tpsB !== 0
+        ? (cost.tpsA - cost.tpsB) / cost.tpsB
         : null,
     verdict,
     doNotClaim,

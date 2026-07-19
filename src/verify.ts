@@ -39,8 +39,22 @@ function near(a: number, b: number): boolean {
   return Math.abs(a - b) <= EPS * Math.max(1, Math.abs(a), Math.abs(b));
 }
 
-/** Deep compare where numbers use epsilon equality (JSON round-trips are exact, but be tolerant). */
-function diverges(path: string, expected: unknown, actual: unknown, out: VerifyFinding[]): void {
+/**
+ * Deep compare where numbers use epsilon equality. A field entirely absent
+ * from one side is a version skew (receipts written by an older or newer
+ * plzebo), disclosed as a skip: the receipt claims less, or more, than this
+ * build recomputes - neither is a divergent CLAIM. A field present on both
+ * sides with different values is always a finding.
+ */
+function diverges(path: string, expected: unknown, actual: unknown, out: VerifyFinding[], skipped: string[]): void {
+  if (expected !== undefined && actual === undefined) {
+    skipped.push(`${path}: absent from receipt (written before this field existed)`);
+    return;
+  }
+  if (expected === undefined && actual !== undefined) {
+    skipped.push(`${path}: in receipt but not recomputable by this build`);
+    return;
+  }
   if (typeof expected === "number" && typeof actual === "number") {
     if (!near(expected, actual)) {
       out.push({ field: path, message: `recomputed ${expected}, receipt says ${actual}` });
@@ -52,12 +66,12 @@ function diverges(path: string, expected: unknown, actual: unknown, out: VerifyF
       out.push({ field: path, message: `recomputed ${expected.length} entries, receipt has ${actual.length}` });
       return;
     }
-    expected.forEach((e, i) => diverges(`${path}[${i}]`, e, actual[i], out));
+    expected.forEach((e, i) => diverges(`${path}[${i}]`, e, actual[i], out, skipped));
     return;
   }
   if (expected && actual && typeof expected === "object" && typeof actual === "object") {
     for (const key of new Set([...Object.keys(expected), ...Object.keys(actual)])) {
-      diverges(`${path}.${key}`, (expected as Record<string, unknown>)[key], (actual as Record<string, unknown>)[key], out);
+      diverges(`${path}.${key}`, (expected as Record<string, unknown>)[key], (actual as Record<string, unknown>)[key], out, skipped);
     }
     return;
   }
@@ -85,13 +99,13 @@ export function verifyReceipt(receipt: Receipt): VerifyResult {
   for (const name of armNames) byArm.set(name, receipt.trials.filter((t) => t.arm === name));
 
   const summaries = armNames.map((name) => summarizeArm(name, byArm.get(name) ?? []));
-  diverges("summaries", summaries, receipt.summaries, findings);
+  diverges("summaries", summaries, receipt.summaries, findings, skipped);
 
   const family = compareAll(byArm, receipt.spec.baseline, {
     seed: receipt.spec.seed ?? 12345,
     equivalenceMargin: receipt.spec.equivalenceMargin,
   });
-  diverges("family", family, receipt.family, findings);
+  diverges("family", family, receipt.family, findings, skipped);
 
   // 3. Total spend must equal the sum of the per-trial cost-trees.
   const trialSum = receipt.trials.reduce((a, t) => a + t.cost.totalUsd, 0);

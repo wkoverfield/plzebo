@@ -20,6 +20,13 @@ export function fmtUsd(v: number | null | undefined): string {
   return `${v < 0 ? "-" : ""}$${abs.toFixed(digits)}`;
 }
 
+export function fmtSecs(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined || !Number.isFinite(ms)) return "n/a";
+  const s = ms / 1000;
+  const body = Math.abs(s) >= 100 ? Math.abs(s).toFixed(0) : Math.abs(s).toFixed(1);
+  return `${s < 0 ? "-" : ""}${body}s`;
+}
+
 export function fmtPts(v: number): string {
   const pts = v * 100;
   const s = Math.abs(pts) >= 10 ? pts.toFixed(0) : pts.toFixed(1);
@@ -61,6 +68,7 @@ export function renderReceipt(receipt: Receipt): string {
       `${s.successes}/${s.n} (${fmtRate(s.successRate)})`,
       fmtUsd(s.meanCostUsd),
       fmtUsd(s.costPerSuccess),
+      fmtSecs(s.timePerSuccessMs),
       cmp
         ? cmp.costPerSuccessDelta
           ? `${fmtUsd(cmp.costPerSuccessDelta.point)} [${fmtUsd(cmp.costPerSuccessDelta.lo)}, ${fmtUsd(cmp.costPerSuccessDelta.hi)}]`
@@ -76,10 +84,20 @@ export function renderReceipt(receipt: Receipt): string {
   out.push("");
   out.push(
     table(
-      ["arm", "n", "success", "$/run", "$/success", "d$/success vs base [95% CI]", "lift pts [95% CI]", "verdict"],
+      ["arm", "n", "success", "$/run", "$/success", "time/succ", "d$/success vs base [95% CI]", "lift pts [95% CI]", "verdict"],
       rows,
     ),
   );
+
+  for (const cmp of family.comparisons) {
+    if (cmp.timePerSuccessDelta) {
+      const d = cmp.timePerSuccessDelta;
+      out.push(
+        `time (${cmp.arm}): d time/success vs base ${fmtSecs(d.point)} [${fmtSecs(d.lo)}, ${fmtSecs(d.hi)}] ` +
+          `(wall-clock, paired; noisier than tokens on a shared machine)`,
+      );
+    }
+  }
 
   const excluded = summaries.filter((s) => s.excludedTrials > 0);
   if (excluded.length > 0) {

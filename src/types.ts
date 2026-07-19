@@ -69,6 +69,12 @@ export interface ArmSummary {
   meanCostUsd: number;
   /** Total spend / successes. null when the arm never succeeded. */
   costPerSuccess: number | null;
+  /** Wall-clock co-metrics; null when any trial predates time capture.
+   * Time is a headline alongside cost: usage-limited plans are priced in
+   * time windows, and a loop can be cheaper in tokens yet slower to the
+   * same outcome. */
+  meanWallMs: number | null;
+  timePerSuccessMs: number | null;
   /** Spend on trials that never completed; excluded from the comparison, never hidden. */
   excludedTrials: number;
   excludedSpendUsd: number;
@@ -97,6 +103,12 @@ export interface ArmComparison {
   costResamplesRetained: number;
   /** (cps_arm - cps_base) / cps_base. Point estimate only; no interval is claimed. */
   costParityPct: number | null;
+  /** timePerSuccess(arm) - timePerSuccess(baseline), ms; same resamples as
+   * the cost bootstrap. Wall-clock on a shared machine is noisier than
+   * tokens; pairing and interleaving absorb drift but not co-located load. */
+  timePerSuccessDelta: Interval | null;
+  /** (tps_arm - tps_base) / tps_base. Point estimate only. */
+  timeParityPct: number | null;
   verdict: Verdict;
   /** Claims this data cannot support; consumers must not launder these away. */
   doNotClaim: string[];

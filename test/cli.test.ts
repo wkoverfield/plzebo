@@ -220,6 +220,8 @@ test("report: no-success arms rank last, fmtUsd scales digits", () => {
     successRate: costPerSuccess === null ? 0 : 0.5,
     meanCostUsd: 1,
     costPerSuccess,
+    meanWallMs: 20_000,
+    timePerSuccessMs: costPerSuccess === null ? null : 40_000,
     excludedTrials: 0,
     excludedSpendUsd: 0,
   });
