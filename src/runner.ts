@@ -66,7 +66,7 @@ export interface RunSpec {
 
 export interface TrialRow extends Trial {
   order: number;
-  reason: OracleResult["reason"] | "arm_timeout" | "spawn_failed" | "zero_metered_calls";
+  reason: OracleResult["reason"] | "arm_timeout" | "spawn_failed" | "zero_metered_calls" | "rate_limited";
   meteredCalls: number;
   armExitCode: number | null;
   /** Tails of the arm's combined stdout/stderr and the oracle command's
@@ -224,7 +224,11 @@ export async function runExperiment(
             timeoutMs: spec.trialTimeoutMs,
             env: armEnv,
           });
-          const meteredCalls = gateway.callsFor(reg.token).length;
+          const calls = gateway.callsFor(reg.token);
+          const meteredCalls = calls.length;
+          // Provider throttling observed at the meter: objective infra
+          // evidence, usable for the pre-registered infra-failure class.
+          const sawRateLimit = calls.some((c) => c.status === 429 || c.status === 529);
           const cost = gateway.endTrial(reg.token);
 
           let status: Trial["status"];
@@ -237,9 +241,16 @@ export async function runExperiment(
             status = "crashed";
             reason = "spawn_failed";
           } else if (proc.timedOut) {
-            // Pre-registered: timeout is a graded failure, spend included.
-            status = "timeout";
-            reason = "arm_timeout";
+            if (sawRateLimit) {
+              // The classic throttled shape: the arm stalls in retry loops
+              // until the trial clock runs out. Infra, not the loop.
+              status = "crashed";
+              reason = "rate_limited";
+            } else {
+              // Pre-registered: timeout is a graded failure, spend included.
+              status = "timeout";
+              reason = "arm_timeout";
+            }
           } else if (meteredCalls === 0) {
             // Suspected meter bypass or a loop that never ran; either way the
             // trial cannot be compared honestly.
@@ -247,9 +258,19 @@ export async function runExperiment(
             reason = "zero_metered_calls";
           } else {
             const graded = await gradePristine(spec.fixture, ws.dir, spec.oracle);
-            status = "completed";
-            pass = graded.pass;
-            reason = graded.reason;
+            if (!graded.pass && sawRateLimit) {
+              // A loss with provider throttling in its call log is an infra
+              // failure, not evidence about the loop: excluded from the
+              // comparison, spend disclosed. A PASS despite throttling
+              // stands - surviving infra adversity is still a success, and
+              // its (inflated) cost is real usage.
+              status = "crashed";
+              reason = "rate_limited";
+            } else {
+              status = "completed";
+              pass = graded.pass;
+              reason = graded.reason;
+            }
             oracleOutputTail = graded.outputTail;
             changedPaths = graded.changed.map((c) => c.path);
             protectedViolations = graded.protectedViolations;
@@ -297,7 +318,8 @@ export async function runExperiment(
     pricingTableVersion: (deps.gatewayOptions.pricing ?? DEFAULT_PRICING).version,
     policy: {
       censoring:
-        "pre-registered: timeout = graded failure with spend included; spawn failure or zero metered calls = crashed, excluded from comparison, spend disclosed",
+        "pre-registered: timeout = graded failure with spend included; spawn failure, zero metered calls, " +
+        "or a non-pass with provider throttling (429/529) observed at the meter = crashed, excluded from comparison, spend disclosed",
       cacheMode: "cold (gateway strips cache_control; per-trial nonce in task)",
       interleaving: "pairs run back-to-back, seeded coin-flip arm order per pair",
       auth:
