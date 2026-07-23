@@ -29,6 +29,35 @@ const REFERENCE_FIXES: Record<string, Array<{ file: string; from: string; to: st
       to: "if start <= merged[-1][1]:",
     },
   ],
+  "py-bug-03": [
+    {
+      file: "src/cron.py",
+      from: "        if value % step == 0:",
+      to: "        if (value - lo_bound) % step == 0:",
+    },
+    {
+      file: "src/cron.py",
+      from: "    dow = when.weekday()",
+      to: "    dow = (when.weekday() + 1) % 7",
+    },
+    {
+      file: "src/cron.py",
+      from: "    return dom_ok and dow_ok",
+      to:
+        '    if parsed["dom_restricted"] and parsed["dow_restricted"]:\n' +
+        "        return dom_ok or dow_ok\n" +
+        "    return dom_ok and dow_ok",
+    },
+    {
+      file: "src/cron.py",
+      from: '    parsed["dom_restricted"] = fields[2] != "*"',
+      to:
+        '    if 7 in parsed["day-of-week"]:\n' +
+        '        parsed["day-of-week"].discard(7)\n' +
+        '        parsed["day-of-week"].add(0)\n' +
+        '    parsed["dom_restricted"] = fields[2] != "*"',
+    },
+  ],
   "py-bug-02": [
     {
       file: "src/dates.py",

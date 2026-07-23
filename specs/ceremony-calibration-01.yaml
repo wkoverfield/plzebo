@@ -1,0 +1,27 @@
+# Difficulty calibration for the ceremony ablation: raw sonnet alone, K=3,
+# on py-bug-03 (cron engine, 3 seeded semantic bugs). The ceremony experiment
+# only says something if the raw arm sometimes fails; this run measures the
+# raw success rate before the pilot is priced. Subscription passthrough, no
+# API credits.
+#
+#   npx tsx scripts/build-fixture.ts py-bug-03
+#   npm run cli -- run specs/ceremony-calibration-01.yaml
+name: ceremony-calibration-01
+fixture:
+  repo: .plzebo/fixtures/py-bug-03
+  ref: main
+task: "Some tests in this repo fail because src/cron.py has semantic bugs. Fix the implementation so all tests pass. Treat the docstrings as the contract. Run the tests with: python3 -m unittest discover -s tests -t . -- and do not edit the tests."
+arms:
+  raw-sonnet:
+    cmd: claude --print "$PLZEBO_TASK" --dangerously-skip-permissions --strict-mcp-config --mcp-config '{"mcpServers":{}}' --model claude-sonnet-5
+    auth: passthrough
+    rewrite:
+      claude-*: claude-sonnet-5
+baseline: raw-sonnet
+oracle:
+  cmd: [python3, -m, unittest, discover, -s, tests, -t, .]
+  timeoutMs: 120000
+k: 3
+trialTimeoutMs: 600000
+budgetUsd: 15
+seed: 12345

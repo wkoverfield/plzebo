@@ -1,0 +1,34 @@
+# The ceremony ablation pilot: does a builder -> adversarial-review -> fix
+# loop deliver more successes than a single raw pass, and what does the extra
+# ceremony cost in dollars and minutes? Both arms sonnet, all calls pinned by
+# rewrite, so ceremony is the ONLY variable. Baseline = raw: the verdict
+# reads as what the ceremony buys.
+#
+# Run AFTER ceremony-calibration-01 confirms raw fails sometimes on this
+# fixture (if raw is 100%, ceremony can only add cost here).
+#
+#   npm run cli -- run specs/ceremony-pilot-01.yaml
+name: ceremony-pilot-01
+fixture:
+  repo: .plzebo/fixtures/py-bug-03
+  ref: main
+task: "Some tests in this repo fail because src/cron.py has semantic bugs. Fix the implementation so all tests pass. Treat the docstrings as the contract. Run the tests with: python3 -m unittest discover -s tests -t . -- and do not edit the tests."
+arms:
+  raw:
+    cmd: claude --print "$PLZEBO_TASK" --dangerously-skip-permissions --strict-mcp-config --mcp-config '{"mcpServers":{}}' --model claude-sonnet-5
+    auth: passthrough
+    rewrite:
+      claude-*: claude-sonnet-5
+  ceremony:
+    cmd: sh /Users/wkoverfield/Documents/GitHub/personal/plzebo/scripts/arms/review-sandwich.sh
+    auth: passthrough
+    rewrite:
+      claude-*: claude-sonnet-5
+baseline: raw
+oracle:
+  cmd: [python3, -m, unittest, discover, -s, tests, -t, .]
+  timeoutMs: 120000
+k: 3
+trialTimeoutMs: 900000
+budgetUsd: 40
+seed: 12345
