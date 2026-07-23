@@ -144,8 +144,13 @@ export interface RunnerDeps {
 }
 
 export class RunCancelledError extends Error {
-  constructor(public readonly trialsCompleted: number, public readonly spendUsd: number) {
+  readonly trialsCompleted: number;
+  readonly spendUsd: number;
+
+  constructor(trialsCompleted: number, spendUsd: number) {
     super(`run cancelled after ${trialsCompleted} trial(s), $${spendUsd.toFixed(4)} spent`);
+    this.trialsCompleted = trialsCompleted;
+    this.spendUsd = spendUsd;
   }
 }
 

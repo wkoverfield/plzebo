@@ -203,7 +203,10 @@ export function serveStdio(jobs: MeasureJobs): void {
   });
 }
 
-const invokedDirectly = process.argv[1]?.endsWith("/mcp.ts");
+const invokedDirectly =
+  process.argv[1]?.endsWith("/mcp.ts") ||
+  process.argv[1]?.endsWith("/plzebo-mcp") ||
+  process.argv[1]?.endsWith("/plzebo-mcp.js");
 if (invokedDirectly) {
   const cwd = process.cwd();
   const jobs = new MeasureJobs({

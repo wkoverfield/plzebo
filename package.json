@@ -1,9 +1,37 @@
 {
   "name": "plzebo",
-  "version": "0.0.0",
-  "description": "Cost-parity bench for agent loops: measure $/successful-outcome across model-mixes and setups, locally, on your own keys.",
+  "version": "0.1.0",
+  "description": "Cost-parity bench for agent loops: measure $/successful-outcome and time-to-outcome across model mixes and setups, locally, on your own keys or subscription.",
   "type": "module",
   "license": "MIT",
+  "engines": {
+    "node": ">=22.6.0"
+  },
+  "bin": {
+    "plzebo": "bin/plzebo.js",
+    "plzebo-mcp": "bin/plzebo-mcp.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "scripts/arms",
+    "README.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wkoverfield/plzebo.git"
+  },
+  "keywords": [
+    "agent",
+    "benchmark",
+    "cost",
+    "llm",
+    "evaluation",
+    "mcp",
+    "ablation",
+    "cost-per-success"
+  ],
   "scripts": {
     "test": "tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit",

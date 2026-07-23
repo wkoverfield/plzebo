@@ -279,7 +279,9 @@ export async function cliMain(argv: string[], io: CliIo): Promise<number> {
 }
 
 const invokedDirectly =
-  process.argv[1]?.endsWith("/cli.ts") || process.argv[1]?.endsWith("/plzebo");
+  process.argv[1]?.endsWith("/cli.ts") ||
+  process.argv[1]?.endsWith("/plzebo") ||
+  process.argv[1]?.endsWith("/plzebo.js");
 if (invokedDirectly) {
   cliMain(process.argv.slice(2), {
     out: (s) => console.log(s),

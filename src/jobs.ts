@@ -116,8 +116,12 @@ export interface StatusResult {
 export class MeasureJobs {
   private jobs = new Map<string, LiveJob>();
   private templates: Record<string, ArmTemplate>;
+  private deps: JobsDeps;
 
-  constructor(private deps: JobsDeps) {
+  // No TS parameter properties anywhere: the published CLI runs through
+  // Node's strip-only mode, which rejects non-erasable syntax.
+  constructor(deps: JobsDeps) {
+    this.deps = deps;
     this.templates = { ...ARM_TEMPLATES, ...deps.armTemplates };
   }
 
