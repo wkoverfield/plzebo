@@ -39,6 +39,18 @@ export interface ArmSpec {
   rewrite?: Record<string, string>;
   cacheMode?: "cold" | "passthrough";
   /**
+   * Per-arm provider endpoints. Any OpenAI-compatible server works as the
+   * openai upstream (Ollama, vLLM, OpenRouter, Together, ...), which is how
+   * one experiment holds arms on different providers.
+   */
+  upstreams?: Partial<{ anthropic: string; openai: string }>;
+  /**
+   * Per-arm real-key sources, as ENVIRONMENT VARIABLE NAMES resolved at run
+   * time. Specs are committed and hashed into receipts, so they carry key
+   * names, never key values.
+   */
+  keysFrom?: Partial<{ anthropic: string; openai: string }>;
+  /**
    * "placebo" (default): arm gets a placebo key, gateway swaps the real
    * provider key. "passthrough": arm authenticates with its own credential
    * (e.g. a logged-in Claude Code subscription); the gateway forwards it and
@@ -199,6 +211,20 @@ export async function runExperiment(
           cacheMode: arm.cacheMode ?? "cold",
           auth: arm.auth ?? "placebo",
         };
+        if (arm.upstreams) trialCfg.upstreams = arm.upstreams;
+        if (arm.keysFrom) {
+          const keys: Partial<{ anthropic: string; openai: string }> = {};
+          for (const provider of ["anthropic", "openai"] as const) {
+            const envName = arm.keysFrom[provider];
+            if (!envName) continue;
+            const value = process.env[envName];
+            if (value === undefined) {
+              throw new Error(`arm ${armName}: keysFrom.${provider} names env var ${envName}, which is not set`);
+            }
+            keys[provider] = value;
+          }
+          trialCfg.keys = keys;
+        }
         const reg = gateway.registerTrial(trialCfg);
         const ws = await createWorkspace(spec.fixture);
         // Fixed-length nonce busts provider prompt caches across trials/arms.

@@ -19,11 +19,13 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   runExperiment,
+  extendExperiment,
   RunCancelledError,
   type RunSpec,
   type Receipt,
   type RunnerDeps,
 } from "./runner.ts";
+import { verifyReceipt } from "./verify.ts";
 import { validateSpec, SpecError } from "./spec.ts";
 import { estimateRun, renderEstimate, renderReceipt, type RunEstimate } from "./report.ts";
 import { ARM_TEMPLATES, buildOracle, type ArmTemplate } from "./templates.ts";
@@ -52,6 +54,8 @@ interface LiveJob {
   abort: AbortController | null;
   receipt: Receipt | null;
   settled: Promise<void> | null;
+  /** For extend jobs: the (budget-patched) base receipt to build on. */
+  extendBase: Receipt | null;
 }
 
 export interface JobsDeps {
@@ -204,6 +208,7 @@ export class MeasureJobs {
       abort: null,
       receipt: null,
       settled: null,
+      extendBase: null,
     };
     this.jobs.set(id, job);
     await this.persist(job);
@@ -217,6 +222,91 @@ export class MeasureJobs {
       note:
         `No tokens have been spent. Calling measure_start again with {job_id, confirm_token} ` +
         `will run ${record.trialsTotal} trial(s) spending real tokens up to the $${spec.budgetUsd} budget.`,
+    };
+  }
+
+  /**
+   * Phase 1 of an extension: load and VERIFY the base receipt, estimate the
+   * added pairs from its own trial rows, and hand back a confirm token.
+   * Nothing runs until the token comes back.
+   */
+  async startExtend(args: Record<string, unknown>): Promise<StartResult> {
+    const receiptPath = args.receipt_path;
+    if (typeof receiptPath !== "string") throw new JobError(`receipt_path is required`);
+    const toK = args.to_k;
+    if (typeof toK !== "number" || !Number.isInteger(toK)) throw new JobError(`to_k must be an integer`);
+    let base: Receipt;
+    try {
+      base = JSON.parse(await readFile(receiptPath, "utf8")) as Receipt;
+    } catch (err) {
+      throw new JobError(`could not read receipt ${receiptPath}: ${String(err)}`);
+    }
+    if (base.extension) {
+      throw new JobError(`that receipt is already an extension; a receipt may be extended only once`);
+    }
+    if (toK <= base.spec.k) throw new JobError(`to_k must be greater than the base run's k (${base.spec.k})`);
+    const check = verifyReceipt(base);
+    if (!check.ok) {
+      throw new JobError(
+        `refusing to extend a receipt that does not reproduce from its raw rows: ` +
+          check.findings.map((f) => `${f.field}: ${f.message}`).join("; "),
+      );
+    }
+    const budget = typeof args.budget_usd === "number" && args.budget_usd > 0 ? args.budget_usd : base.spec.budgetUsd;
+    if (budget === undefined) {
+      throw new JobError(`budget_usd is mandatory (it caps the ADDED spend at the gateway)`);
+    }
+    const patchedBase: Receipt = { ...base, spec: { ...base.spec, budgetUsd: budget } };
+    const spec: RunSpec = { ...patchedBase.spec, k: toK };
+
+    const addedPairs = toK - base.spec.k;
+    const armNames = Object.keys(spec.arms);
+    const estimate = await estimateRun(spec, this.deps.receiptRoot);
+    const lines = [
+      `extend - ${spec.name}: K=${base.spec.k} -> ${toK} (+${addedPairs} pair(s), +${addedPairs * armNames.length} trial(s))`,
+    ];
+    for (const s of base.summaries) {
+      if (Number.isFinite(s.meanCostUsd)) {
+        lines.push(`  ${s.arm}: ~$${s.meanCostUsd.toFixed(2)}/trial x ${addedPairs} = ~$${(s.meanCostUsd * addedPairs).toFixed(2)} (from the base receipt)`);
+      }
+    }
+    lines.push(`  budget for the ADDED spend: $${budget}`);
+    lines.push(`  (estimate from the base receipt; no tokens were spent)`);
+
+    const id = randomBytes(6).toString("hex");
+    const token = randomBytes(16).toString("hex");
+    const ttl = this.deps.confirmTtlMs ?? CONFIRM_TTL_MS;
+    const record: JobRecord = {
+      id,
+      state: "awaiting_confirm",
+      pid: process.pid,
+      createdAt: new Date().toISOString(),
+      spec,
+      trialsDone: base.trials.length,
+      trialsTotal: toK * armNames.length,
+      spendUsd: base.totalSpendUsd,
+    };
+    const job: LiveJob = {
+      record,
+      confirmToken: token,
+      confirmExpiresAt: Date.now() + ttl,
+      abort: null,
+      receipt: null,
+      settled: null,
+      extendBase: patchedBase,
+    };
+    this.jobs.set(id, job);
+    await this.persist(job);
+    return {
+      job_id: id,
+      status: record.state,
+      estimate,
+      estimate_text: lines.join("\n"),
+      confirm_token: token,
+      confirm_expires_at: new Date(job.confirmExpiresAt).toISOString(),
+      note:
+        `No tokens have been spent. Confirming with {job_id, confirm_token} runs the ` +
+        `${addedPairs * armNames.length} added trial(s), spending up to the $${budget} budget.`,
     };
   }
 
@@ -236,17 +326,21 @@ export class MeasureJobs {
     rec.startedAt = new Date().toISOString();
     job.abort = new AbortController();
 
-    job.settled = runExperiment(rec.spec, {
+    const runnerDeps: RunnerDeps = {
       gatewayOptions: this.deps.gatewayOptions,
       receiptRoot: this.deps.receiptRoot,
       signal: job.abort.signal,
       onTrial: (done, total, spendUsd) => {
         rec.trialsDone = done;
         rec.trialsTotal = total;
-        rec.spendUsd = spendUsd;
+        rec.spendUsd = job.extendBase ? job.extendBase.totalSpendUsd + spendUsd : spendUsd;
         void this.persist(job);
       },
-    }).then(
+    };
+    job.settled = (job.extendBase
+      ? extendExperiment(job.extendBase, rec.spec.k, runnerDeps)
+      : runExperiment(rec.spec, runnerDeps)
+    ).then(
       async ({ receipt, path }) => {
         job.receipt = receipt;
         rec.receiptPath = path;

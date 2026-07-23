@@ -13,7 +13,7 @@ import { spawn } from "node:child_process";
  * CLAUDE_CONFIG_DIR passes through so passthrough (subscription-auth) arms
  * find their login; placebo arms neutralize it in their own commands.
  */
-const BASE_ENV_ALLOWLIST = ["PATH", "HOME", "TMPDIR", "LANG", "TERM", "SHELL", "USER", "CLAUDE_CONFIG_DIR"];
+const BASE_ENV_ALLOWLIST = ["PATH", "HOME", "TMPDIR", "LANG", "TERM", "SHELL", "USER", "CLAUDE_CONFIG_DIR", "CODEX_HOME"];
 
 export const MAX_DEPTH = 1;
 

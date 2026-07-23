@@ -172,7 +172,14 @@ export interface RunEstimate {
 }
 
 function armConfigKey(arm: ArmSpec): string {
-  return JSON.stringify({ cmd: arm.cmd, rewrite: arm.rewrite ?? null, cacheMode: arm.cacheMode ?? "cold" });
+  return JSON.stringify({
+    cmd: arm.cmd,
+    rewrite: arm.rewrite ?? null,
+    cacheMode: arm.cacheMode ?? "cold",
+    auth: arm.auth ?? "placebo",
+    upstreams: arm.upstreams ?? null,
+    keysFrom: arm.keysFrom ?? null,
+  });
 }
 
 async function readReceipts(receiptRoot: string): Promise<Receipt[]> {

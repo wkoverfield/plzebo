@@ -224,7 +224,7 @@ test("rpc layer: initialize, tools/list, tool errors as isError results", async 
   const tools = (list!.result as any).tools;
   assert.deepEqual(
     tools.map((t: any) => t.name),
-    ["measure_start", "measure_status", "measure_result"],
+    ["measure_start", "measure_extend", "measure_status", "measure_result"],
   );
   assert.match(tools[0].inputSchema.properties.budget_usd.description, /MANDATORY/);
 

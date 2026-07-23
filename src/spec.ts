@@ -198,7 +198,39 @@ function validateArm(name: string, raw: unknown): ArmSpec {
     }
     arm.auth = auth;
   }
-  const known = new Set(["cmd", "rewrite", "cacheMode", "auth"]);
+  const upstreams = raw.upstreams;
+  if (upstreams !== undefined && upstreams !== null) {
+    if (!isRecord(upstreams)) throw new SpecError(`arms.${name}.upstreams must be a mapping`);
+    const out: Partial<{ anthropic: string; openai: string }> = {};
+    for (const [prov, url] of Object.entries(upstreams)) {
+      if (prov !== "anthropic" && prov !== "openai") {
+        throw new SpecError(`arms.${name}.upstreams.${prov}: providers are "anthropic" or "openai" (any OpenAI-compatible server goes under openai)`);
+      }
+      if (typeof url !== "string" || !/^https?:\/\//.test(url)) {
+        throw new SpecError(`arms.${name}.upstreams.${prov} must be an http(s) URL`);
+      }
+      out[prov] = url;
+    }
+    arm.upstreams = out;
+  }
+  const keysFrom = raw.keysFrom;
+  if (keysFrom !== undefined && keysFrom !== null) {
+    if (!isRecord(keysFrom)) throw new SpecError(`arms.${name}.keysFrom must be a mapping`);
+    const out: Partial<{ anthropic: string; openai: string }> = {};
+    for (const [prov, envName] of Object.entries(keysFrom)) {
+      if (prov !== "anthropic" && prov !== "openai") {
+        throw new SpecError(`arms.${name}.keysFrom.${prov}: providers are "anthropic" or "openai"`);
+      }
+      if (typeof envName !== "string" || !/^[A-Z][A-Z0-9_]*$/.test(envName)) {
+        throw new SpecError(
+          `arms.${name}.keysFrom.${prov} must be an environment variable NAME (specs are hashed into receipts; never put key values in them)`,
+        );
+      }
+      out[prov] = envName;
+    }
+    arm.keysFrom = out;
+  }
+  const known = new Set(["cmd", "rewrite", "cacheMode", "auth", "upstreams", "keysFrom"]);
   for (const k of Object.keys(raw)) {
     if (!known.has(k)) throw new SpecError(`arms.${name}.${k} is not a recognized arm field`);
   }

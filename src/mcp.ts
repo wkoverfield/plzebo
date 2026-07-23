@@ -70,6 +70,23 @@ const TOOLS = [
     inputSchema: START_SCHEMA,
   },
   {
+    name: "measure_extend",
+    description:
+      "Extend a completed measurement to a larger K, reusing its trials. First call ({receipt_path, to_k, budget_usd}): " +
+      "verifies the base receipt, returns an estimate and a one-time confirm token, spends nothing. Second call " +
+      "({job_id, confirm_token}): runs the added trials. A receipt may be extended only once; the interim look is disclosed.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        receipt_path: { type: "string", description: "path to the completed run's receipt.json" },
+        to_k: { type: "integer", description: "final total K (must exceed the base run's k)" },
+        budget_usd: { type: "number", description: "caps the ADDED spend at the gateway; defaults to the base spec's budget" },
+        job_id: { type: "string", description: "with confirm_token: launch a previously estimated extension" },
+        confirm_token: { type: "string" },
+      },
+    },
+  },
+  {
     name: "measure_status",
     description: "Progress of a measure job: state, trials done, metered spend. Pass cancel:true to cancel (a trial in flight completes first).",
     inputSchema: {
@@ -135,6 +152,15 @@ export async function handleRpc(msg: RpcMessage, jobs: MeasureJobs): Promise<Rec
               return reply(toolText(jobs.confirm(args.job_id, args.confirm_token)));
             }
             return reply(toolText(await jobs.start(args)));
+          }
+          case "measure_extend": {
+            if (typeof args.job_id === "string" || typeof args.confirm_token === "string") {
+              if (typeof args.job_id !== "string" || typeof args.confirm_token !== "string") {
+                throw new JobError(`confirming requires both job_id and confirm_token`);
+              }
+              return reply(toolText(jobs.confirm(args.job_id, args.confirm_token)));
+            }
+            return reply(toolText(await jobs.startExtend(args)));
           }
           case "measure_status": {
             if (typeof args.job_id !== "string") throw new JobError(`job_id is required`);

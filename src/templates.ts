@@ -94,9 +94,59 @@ const claudeSubscription: ArmTemplate = {
   },
 };
 
+/**
+ * Codex CLI arms mirror the Claude pair: an API-key mode with an isolated
+ * CODEX_HOME (placebo keys, fail-loud metering) and a subscription mode on
+ * the user's ChatGPT login (passthrough, imputed USD). Codex speaks the
+ * OpenAI wire format, which the gateway already meters; the base-URL
+ * redirect is the same calibration-validated pattern as claude-cli. A
+ * component that ignores OPENAI_BASE_URL is caught by the
+ * zero-metered-calls guard rather than billing invisibly.
+ */
+const codexCli: ArmTemplate = {
+  id: "codex-cli",
+  description:
+    "Codex CLI headless (codex exec) on the trial task with an isolated CODEX_HOME, API-key auth via the placebo key. Params: model (optional), rewrite (optional pattern->model mapping applied at the gateway).",
+  build(params) {
+    const model = params.model;
+    if (model !== undefined && (typeof model !== "string" || !MODEL_RE.test(model))) {
+      throw new Error(`codex-cli: invalid model`);
+    }
+    const rewrite = validatedRewrite(params.rewrite, "codex-cli.rewrite");
+    const arm: ArmSpec = {
+      cmd:
+        `CODEX_HOME="$(mktemp -d)" codex exec --full-auto --skip-git-repo-check "$PLZEBO_TASK"` +
+        (model ? ` -m ${model}` : ""),
+    };
+    if (rewrite) arm.rewrite = rewrite;
+    return arm;
+  },
+};
+
+const codexSubscription: ArmTemplate = {
+  id: "codex-subscription",
+  description:
+    "Codex CLI headless on the user's logged-in ChatGPT subscription (no API credits; USD imputed from metered tokens). Params: model (optional), rewrite (optional).",
+  build(params) {
+    const model = params.model;
+    if (model !== undefined && (typeof model !== "string" || !MODEL_RE.test(model))) {
+      throw new Error(`codex-subscription: invalid model`);
+    }
+    const rewrite = validatedRewrite(params.rewrite, "codex-subscription.rewrite");
+    const arm: ArmSpec = {
+      cmd: `codex exec --full-auto --skip-git-repo-check "$PLZEBO_TASK"` + (model ? ` -m ${model}` : ""),
+      auth: "passthrough",
+    };
+    if (rewrite) arm.rewrite = rewrite;
+    return arm;
+  },
+};
+
 export const ARM_TEMPLATES: Record<string, ArmTemplate> = {
   [claudeCli.id]: claudeCli,
   [claudeSubscription.id]: claudeSubscription,
+  [codexCli.id]: codexCli,
+  [codexSubscription.id]: codexSubscription,
 };
 
 /**

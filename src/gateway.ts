@@ -43,6 +43,14 @@ export interface TrialConfig {
   rewrite?: Record<string, string>;
   cacheMode?: "cold" | "passthrough";
   /**
+   * Per-trial provider overrides: route this trial's calls to different
+   * upstreams (an OpenAI-compatible local model, another vendor) and/or
+   * swap in different real keys than the gateway defaults. This is what
+   * lets one experiment hold arms on different providers.
+   */
+  upstreams?: Partial<{ anthropic: string; openai: string }>;
+  keys?: Partial<{ anthropic: string; openai: string }>;
+  /**
    * "placebo" (default): the arm holds only a placebo key; the gateway swaps
    * in the real provider key on forward. "passthrough": the arm authenticates
    * with its own credential (subscription OAuth, e.g. a logged-in Claude
@@ -294,8 +302,12 @@ export class Gateway {
       }
     }
 
-    const upstreamBase = provider === "anthropic" ? this.opts.upstreams.anthropic : this.opts.upstreams.openai;
-    const realKey = provider === "anthropic" ? this.opts.keys.anthropic : this.opts.keys.openai;
+    const upstreamBase =
+      state.config.upstreams?.[provider] ??
+      (provider === "anthropic" ? this.opts.upstreams.anthropic : this.opts.upstreams.openai);
+    const realKey =
+      state.config.keys?.[provider] ??
+      (provider === "anthropic" ? this.opts.keys.anthropic : this.opts.keys.openai);
     const headers: Record<string, string> = { "accept-encoding": "identity" };
     for (const [k, v] of Object.entries(req.headers)) {
       if (typeof v === "string" && !["host", "content-length", "x-api-key", "authorization", "accept-encoding"].includes(k)) {
