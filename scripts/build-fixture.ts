@@ -18,7 +18,15 @@ import { join } from "node:path";
 
 const run = promisify(execFile);
 
-const ORACLE = ["python3", "-m", "unittest", "discover", "-s", "tests", "-t", "."];
+const DEFAULT_ORACLE = ["python3", "-m", "unittest", "discover", "-s", "tests", "-t", "."];
+
+/** Fixtures graded by a holdout suite use their grader script as the oracle. */
+function oracleFor(name: string): string[] {
+  if (name === "py-bug-03") {
+    return ["python3", join(process.cwd(), "scripts", "holdout", "py-bug-03", "check.py")];
+  }
+  return DEFAULT_ORACLE;
+}
 
 /** Reference fixes per fixture: proof the task is solvable, applied only in a throwaway clone. */
 const REFERENCE_FIXES: Record<string, Array<{ file: string; from: string; to: string }>> = {
@@ -72,9 +80,9 @@ const REFERENCE_FIXES: Record<string, Array<{ file: string; from: string; to: st
   ],
 };
 
-async function oraclePasses(cwd: string): Promise<boolean> {
+async function oraclePasses(cwd: string, oracle: string[]): Promise<boolean> {
   try {
-    await run(ORACLE[0]!, ORACLE.slice(1), { cwd });
+    await run(oracle[0]!, oracle.slice(1), { cwd });
     return true;
   } catch {
     return false;
@@ -95,7 +103,8 @@ async function main(): Promise<void> {
   await run("git", ["-C", dest, "add", "-A"]);
   await run("git", ["-C", dest, "commit", "-q", "-m", `seed: ${name}`]);
 
-  if (await oraclePasses(dest)) {
+  const oracle = oracleFor(name);
+  if (await oraclePasses(dest, oracle)) {
     throw new Error(`fixture ${name} is not seeded: the oracle already passes on the fresh tree`);
   }
   console.log(`seeded: oracle fails on the fresh tree (as intended)`);
@@ -111,7 +120,7 @@ async function main(): Promise<void> {
         if (!text.includes(fix.from)) throw new Error(`reference fix anchor not found in ${fix.file}`);
         await writeFile(target, text.replace(fix.from, fix.to));
       }
-      if (!(await oraclePasses(clone))) {
+      if (!(await oraclePasses(clone, oracle))) {
         throw new Error(`fixture ${name} is broken: the reference fixes do not turn the oracle green`);
       }
       console.log(`solvable: reference fixes turn the oracle green`);

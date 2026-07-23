@@ -5,6 +5,8 @@ with `*`, integers, ranges (a-b), steps (*/s and a-b/s), and comma lists.
 Day-of-week uses cron numbering: 0 = Sunday through 6 = Saturday, with 7
 accepted as another spelling of Sunday.
 
+Steps count from the start of their range: `3-20/5` fires at 3, 8, 13, 18.
+
 Standard cron day semantics: when BOTH day-of-month and day-of-week are
 restricted (neither is `*`), a day matches if EITHER field matches; when only
 one is restricted, that field alone decides.

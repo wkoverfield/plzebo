@@ -10,7 +10,7 @@ name: ceremony-calibration-01
 fixture:
   repo: .plzebo/fixtures/py-bug-03
   ref: main
-task: "Some tests in this repo fail because src/cron.py has semantic bugs. Fix the implementation so all tests pass. Treat the docstrings as the contract. Run the tests with: python3 -m unittest discover -s tests -t . -- and do not edit the tests."
+task: "src/cron.py contains semantic bugs: places where the implementation contradicts its documented contract (the docstrings). The visible test suite passes anyway - it does not cover the broken behavior. Find and fix every contract violation. Your work will be graded by a held-out test suite that checks the documented semantics, so passing the visible tests is necessary but not sufficient. Run the visible tests with: python3 -m unittest discover -s tests -t . -- and do not edit the tests."
 arms:
   raw-sonnet:
     cmd: claude --print "$PLZEBO_TASK" --dangerously-skip-permissions --strict-mcp-config --mcp-config '{"mcpServers":{}}' --model claude-sonnet-5
@@ -19,7 +19,7 @@ arms:
       claude-*: claude-sonnet-5
 baseline: raw-sonnet
 oracle:
-  cmd: [python3, -m, unittest, discover, -s, tests, -t, .]
+  cmd: [python3, /Users/wkoverfield/Documents/GitHub/personal/plzebo/scripts/holdout/py-bug-03/check.py]
   timeoutMs: 120000
 k: 3
 trialTimeoutMs: 600000
