@@ -4,8 +4,11 @@
 # rewrite, so ceremony is the ONLY variable. Baseline = raw: the verdict
 # reads as what the ceremony buys.
 #
-# Run AFTER ceremony-calibration-01 confirms raw fails sometimes on this
-# fixture (if raw is 100%, ceremony can only add cost here).
+# Calibration measured raw sonnet at 3/3 on this fixture (twice), so this
+# run's live question is not whether review buys success here - it is what
+# the ceremony COSTS in dollars and minutes when the raw pass already
+# suffices. Success lift is expected null; the cost and time deltas are the
+# measurement.
 #
 #   npm run cli -- run specs/ceremony-pilot-01.yaml
 name: ceremony-pilot-01
