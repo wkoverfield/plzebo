@@ -21,6 +21,7 @@
 
 import { randomBytes, createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Gateway, type GatewayOptions, type TrialConfig } from "./gateway.ts";
 import { createWorkspace, type FixtureSpec } from "./fixture.ts";
@@ -30,7 +31,15 @@ import { compareAll, summarizeArm, mulberry32 } from "./stats.ts";
 import type { Trial, ArmSummary, FamilyResult } from "./types.ts";
 import { DEFAULT_PRICING } from "./pricing.ts";
 
-export const PLZEBO_VERSION = "0.0.0";
+export const PLZEBO_VERSION = (() => {
+  // package.json sits one level above both src/ (checkout) and dist/ (published).
+  try {
+    const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version?: string };
+    return pkg.version ?? "0.0.0";
+  } catch {
+    return "0.0.0";
+  }
+})();
 
 export interface ArmSpec {
   /** Shell command; receives the task via $PLZEBO_TASK. */
