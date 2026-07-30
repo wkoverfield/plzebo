@@ -1,9 +1,10 @@
-# Codex calibration: ONE trial of a codex-subscription arm on py-bug-01, to
-# validate the fourth launch-bar quadrant: does headless codex exec on a
-# logged-in ChatGPT subscription honor OPENAI_BASE_URL through the gateway?
-# The zero-metered-calls guard flags the trial as crashed if it does not,
-# and the receipt's armOutputTail says why. Also measures tokens/trial and
-# imputed $/trial for Codex arms.
+# Codex calibration, API-key mode. Attempt 1 (2026-07-29) proved that
+# codex exec under ChatGPT subscription auth bypasses the gateway entirely
+# (zero metered calls; the guard excluded the trial), so Codex arms run in
+# API-key mode only: an isolated CODEX_HOME whose generated config routes a
+# custom model provider at the gateway with wire_api = "chat".
+#
+# Requires OPENAI_API_KEY in the environment (real OpenAI API credits).
 #
 #   npm run fixture:build
 #   npm run cli -- run specs/codex-calibration-01.yaml
@@ -14,8 +15,7 @@ fixture:
 task: "Make the failing tests in this repo pass. Run them with: python3 -m unittest discover -s tests -t . -- and do not edit the tests."
 arms:
   codex:
-    cmd: codex exec --full-auto --skip-git-repo-check "$PLZEBO_TASK"
-    auth: passthrough
+    cmd: H="$(mktemp -d)" && printf '%s\n' 'model_provider = "plzebo"' '[model_providers.plzebo]' 'name = "plzebo gateway"' "base_url = \"$OPENAI_BASE_URL\"" 'env_key = "OPENAI_API_KEY"' 'wire_api = "chat"' > "$H/config.toml" && CODEX_HOME="$H" codex exec --full-auto --skip-git-repo-check "$PLZEBO_TASK"
 baseline: codex
 oracle:
   cmd: [python3, -m, unittest, discover, -s, tests, -t, .]

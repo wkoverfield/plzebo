@@ -57,7 +57,9 @@ Every run prints its cost estimate before the first trial. A run without a budge
 ## Auth modes
 
 - `auth: placebo` (default): you export `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`; arms only ever see placebo keys. Strongest metering guarantee: a bypassing call fails loudly.
-- `auth: passthrough`: the arm uses its own login (a logged-in Claude Code or Codex CLI). No API credits are spent; USD is imputed from metered tokens at list rates and the receipt discloses this. Tokens are the ground truth either way.
+- `auth: passthrough`: the arm uses its own login. No API credits are spent; USD is imputed from metered tokens at list rates and the receipt discloses this. Tokens are the ground truth either way. Verified for Claude Code, which honors `ANTHROPIC_BASE_URL` under subscription auth. Codex under ChatGPT auth routes to its own backend and ignores `OPENAI_BASE_URL`, so subscription-authed Codex is unmeterable; run Codex arms in API-key mode via the `codex-cli` template instead.
+
+Two caveats for passthrough arms. A trial that bypasses the meter is excluded rather than falsely counted, but the tokens it consumed upstream are real; the receipt cannot see them. And a personal login carries personal agent configuration: instructions, hooks, and memory files travel with it, which can inflate costs and, for agents that act on standing instructions, cause writes outside the trial workspace. Prefer isolated-config templates when comparing loops rather than your own setup.
 
 ## Providers
 
@@ -79,7 +81,7 @@ Constraint: plzebo can only meter loops that authenticate with a key or token an
 
 ## MCP
 
-`npx plzebo-mcp` serves four tools on stdio: `measure_start`, `measure_extend`, `measure_status`, and `measure_result`. Starting a measurement is two-phase: the first call validates the request and returns a cost estimate plus a one-time confirm token while spending nothing; only a second call presenting that token runs trials. A budget is mandatory, and MCP arms come only from named templates (`claude-cli`, `claude-subscription`, `codex-cli`, `codex-subscription`), never raw shell. Job state and receipts persist under `.plzebo/`, so verdicts survive the session that produced them.
+`npx plzebo-mcp` serves four tools on stdio: `measure_start`, `measure_extend`, `measure_status`, and `measure_result`. Starting a measurement is two-phase: the first call validates the request and returns a cost estimate plus a one-time confirm token while spending nothing; only a second call presenting that token runs trials. A budget is mandatory, and MCP arms come only from named templates (`claude-cli`, `claude-subscription`, `codex-cli`), never raw shell. Job state and receipts persist under `.plzebo/`, so verdicts survive the session that produced them.
 
 ## What a receipt supports, and what it does not
 

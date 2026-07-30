@@ -95,18 +95,22 @@ const claudeSubscription: ArmTemplate = {
 };
 
 /**
- * Codex CLI arms mirror the Claude pair: an API-key mode with an isolated
- * CODEX_HOME (placebo keys, fail-loud metering) and a subscription mode on
- * the user's ChatGPT login (passthrough, imputed USD). Codex speaks the
- * OpenAI wire format, which the gateway already meters; the base-URL
- * redirect is the same calibration-validated pattern as claude-cli. A
- * component that ignores OPENAI_BASE_URL is caught by the
- * zero-metered-calls guard rather than billing invisibly.
+ * The Codex arm runs in API-key mode only. Calibration (2026-07-29) proved
+ * that codex exec under ChatGPT subscription auth routes to its own backend
+ * and ignores OPENAI_BASE_URL entirely: the trial completed but made zero
+ * metered calls, so the guard excluded it. Subscription-authed Codex is
+ * therefore unmeterable and has no template. The same calibration also
+ * showed a passthrough arm acting on the user's personal agent instructions
+ * (it wrote outside the workspace), which an isolated CODEX_HOME prevents.
+ *
+ * The isolated CODEX_HOME gets a generated config.toml pointing a custom
+ * model provider at the gateway with wire_api = "chat", the format the
+ * gateway meters, with auth from the (placebo) OPENAI_API_KEY.
  */
 const codexCli: ArmTemplate = {
   id: "codex-cli",
   description:
-    "Codex CLI headless (codex exec) on the trial task with an isolated CODEX_HOME, API-key auth via the placebo key. Params: model (optional), rewrite (optional pattern->model mapping applied at the gateway).",
+    "Codex CLI headless (codex exec) with an isolated CODEX_HOME whose generated config routes all calls through the gateway; API-key auth via the placebo key. Params: model (optional), rewrite (optional pattern->model mapping applied at the gateway).",
   build(params) {
     const model = params.model;
     if (model !== undefined && (typeof model !== "string" || !MODEL_RE.test(model))) {
@@ -115,27 +119,15 @@ const codexCli: ArmTemplate = {
     const rewrite = validatedRewrite(params.rewrite, "codex-cli.rewrite");
     const arm: ArmSpec = {
       cmd:
-        `CODEX_HOME="$(mktemp -d)" codex exec --full-auto --skip-git-repo-check "$PLZEBO_TASK"` +
+        `H="$(mktemp -d)" && printf '%s\\n' ` +
+        `'model_provider = "plzebo"' ` +
+        `'[model_providers.plzebo]' ` +
+        `'name = "plzebo gateway"' ` +
+        `"base_url = \\"$OPENAI_BASE_URL\\"" ` +
+        `'env_key = "OPENAI_API_KEY"' ` +
+        `'wire_api = "chat"' > "$H/config.toml" && ` +
+        `CODEX_HOME="$H" codex exec --full-auto --skip-git-repo-check "$PLZEBO_TASK"` +
         (model ? ` -m ${model}` : ""),
-    };
-    if (rewrite) arm.rewrite = rewrite;
-    return arm;
-  },
-};
-
-const codexSubscription: ArmTemplate = {
-  id: "codex-subscription",
-  description:
-    "Codex CLI headless on the user's logged-in ChatGPT subscription (no API credits; USD imputed from metered tokens). Params: model (optional), rewrite (optional).",
-  build(params) {
-    const model = params.model;
-    if (model !== undefined && (typeof model !== "string" || !MODEL_RE.test(model))) {
-      throw new Error(`codex-subscription: invalid model`);
-    }
-    const rewrite = validatedRewrite(params.rewrite, "codex-subscription.rewrite");
-    const arm: ArmSpec = {
-      cmd: `codex exec --full-auto --skip-git-repo-check "$PLZEBO_TASK"` + (model ? ` -m ${model}` : ""),
-      auth: "passthrough",
     };
     if (rewrite) arm.rewrite = rewrite;
     return arm;
@@ -146,7 +138,6 @@ export const ARM_TEMPLATES: Record<string, ArmTemplate> = {
   [claudeCli.id]: claudeCli,
   [claudeSubscription.id]: claudeSubscription,
   [codexCli.id]: codexCli,
-  [codexSubscription.id]: codexSubscription,
 };
 
 /**

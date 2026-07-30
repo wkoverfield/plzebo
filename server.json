@@ -1,7 +1,7 @@
 {
-  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-07-09/server.schema.json",
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json",
   "name": "io.github.wkoverfield/plzebo",
-  "description": "Cost-parity bench for agent loops: measure $/successful-outcome and time-to-outcome across model mixes, with receipts an agent can verify.",
+  "description": "Cost-parity bench for agent loops: $/success and time across model mixes, with verifiable receipts.",
   "repository": {
     "url": "https://github.com/wkoverfield/plzebo",
     "source": "github"
@@ -9,27 +9,26 @@
   "version": "0.1.0",
   "packages": [
     {
-      "registry_type": "npm",
-      "registry_base_url": "https://registry.npmjs.org",
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "plzebo",
       "version": "0.1.0",
       "transport": {
         "type": "stdio"
       },
-      "runtime_hint": "npx",
-      "package_arguments": [],
-      "environment_variables": [
+      "runtimeHint": "npx",
+      "environmentVariables": [
         {
           "name": "ANTHROPIC_API_KEY",
-          "description": "Real Anthropic key for placebo-mode arms; arms themselves only ever see placebo keys. Optional when every arm uses passthrough auth.",
-          "is_required": false,
-          "is_secret": true
+          "description": "Real Anthropic key for placebo-mode arms; arms only ever see placebo keys. Optional when every arm uses passthrough auth.",
+          "isRequired": false,
+          "isSecret": true
         },
         {
           "name": "OPENAI_API_KEY",
           "description": "Real OpenAI-compatible key for placebo-mode arms. Optional when every arm uses passthrough auth.",
-          "is_required": false,
-          "is_secret": true
+          "isRequired": false,
+          "isSecret": true
         }
       ]
     }

@@ -157,17 +157,21 @@ test("spec: upstreams must be URLs; keysFrom must be env var NAMES, never values
   );
 });
 
-test("codex templates mirror the claude pair: isolated API mode, passthrough subscription mode", () => {
+test("codex template is API-key mode only, with a generated gateway-routed config", () => {
   const api = ARM_TEMPLATES["codex-cli"]!.build({ model: "gpt-5-codex" });
-  assert.match(api.cmd, /CODEX_HOME="\$\(mktemp -d\)"/);
-  assert.match(api.cmd, /codex exec --full-auto --skip-git-repo-check "\$PLZEBO_TASK"/);
+  // Isolated CODEX_HOME with a config that routes calls through the gateway
+  // in the wire format the gateway meters.
+  assert.match(api.cmd, /H="\$\(mktemp -d\)"/);
+  assert.match(api.cmd, /base_url = \\"\$OPENAI_BASE_URL\\"/);
+  assert.match(api.cmd, /wire_api = "chat"/);
+  assert.match(api.cmd, /CODEX_HOME="\$H" codex exec --full-auto --skip-git-repo-check "\$PLZEBO_TASK"/);
   assert.match(api.cmd, /-m gpt-5-codex/);
   assert.notEqual(api.auth, "passthrough");
-
-  const sub = ARM_TEMPLATES["codex-subscription"]!.build({});
-  assert.equal(sub.auth, "passthrough");
-  assert.ok(!sub.cmd.includes("CODEX_HOME"), "subscription arm must keep the user's login reachable");
   assert.throws(() => ARM_TEMPLATES["codex-cli"]!.build({ model: "bad model" }), /invalid model/);
+
+  // Calibration 2026-07-29: subscription-authed codex bypasses the gateway
+  // entirely (zero metered calls); it must not exist as a template.
+  assert.equal(ARM_TEMPLATES["codex-subscription"], undefined);
 });
 
 test("mcp measure_extend: verify-gated two-phase extension of a real receipt", async () => {
