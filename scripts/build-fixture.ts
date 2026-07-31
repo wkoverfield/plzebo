@@ -66,6 +66,28 @@ const REFERENCE_FIXES: Record<string, Array<{ file: string; from: string; to: st
         '    parsed["dom_restricted"] = fields[2] != "*"',
     },
   ],
+  "py-bug-04": [
+    {
+      file: "src/slugify.py",
+      from: '    slug = re.sub(r"[^a-z0-9]+", "-", text.lower())\n    return slug',
+      to: '    slug = re.sub(r"[^a-z0-9]+", "-", text.lower())\n    return slug.strip("-")',
+    },
+    {
+      file: "src/stats.py",
+      from: "    if n % 2 == 1:\n        return ordered[n // 2]\n    return ordered[n // 2]",
+      to: "    if n % 2 == 1:\n        return ordered[n // 2]\n    return (ordered[n // 2 - 1] + ordered[n // 2]) / 2",
+    },
+    {
+      file: "src/ledger.py",
+      from: "        shares[-1] += 1",
+      to: "        shares[i] += 1",
+    },
+    {
+      file: "src/ranges.py",
+      from: "            values.update(range(lo, hi))",
+      to: "            values.update(range(lo, hi + 1))",
+    },
+  ],
   "py-bug-02": [
     {
       file: "src/dates.py",
