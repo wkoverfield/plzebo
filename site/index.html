@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>plzebo - cost-parity bench for agent loops</title>
+<meta name="description" content="Measure which agent setup delivers the same outcome for less, in dollars and minutes, with a receipt anyone can recompute. Local, on your own keys or subscription.">
+<style>
+  :root {
+    --bg: #0b0e12;
+    --panel: #10151b;
+    --ink: #d6dde6;
+    --dim: #8a96a3;
+    --faint: #5c6773;
+    --green: #4cc38a;
+    --amber: #d9a54a;
+    --rule: #1f2830;
+    --accent: #7aa2f7;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { background: var(--bg); }
+  body {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    color: var(--ink);
+    line-height: 1.65;
+    font-size: 15px;
+    padding: 0 20px;
+  }
+  main { max-width: 880px; margin: 0 auto; padding: 72px 0 96px; }
+  section { margin-top: 72px; }
+  h1 { font-size: 28px; font-weight: 600; letter-spacing: -0.5px; }
+  h1 .cursor { color: var(--green); animation: blink 1.2s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .tagline { color: var(--dim); margin-top: 10px; max-width: 62ch; }
+  h2 {
+    font-size: 13px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: 2px; color: var(--faint); margin-bottom: 20px;
+  }
+  p { max-width: 68ch; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  .install {
+    margin-top: 32px; display: inline-block;
+    border: 1px solid var(--rule); background: var(--panel);
+    padding: 12px 18px; border-radius: 6px; font-size: 15px;
+  }
+  .install .dollar { color: var(--faint); user-select: none; }
+
+  .term {
+    background: var(--panel); border: 1px solid var(--rule); border-radius: 8px;
+    padding: 20px 22px; overflow-x: auto; font-size: 12.5px; line-height: 1.7;
+    white-space: pre;
+    width: min(1160px, calc(100vw - 40px));
+    margin-left: 50%; transform: translateX(-50%);
+  }
+  .term .ok { color: var(--green); }
+  .term .warn { color: var(--amber); }
+  .term .dim { color: var(--faint); }
+  .term .hd { color: var(--dim); }
+  .caption { color: var(--faint); font-size: 12.5px; margin-top: 10px; max-width: 68ch; }
+
+  ul.how { list-style: none; max-width: 72ch; }
+  ul.how li { padding: 14px 0; border-top: 1px solid var(--rule); }
+  ul.how li:last-child { border-bottom: 1px solid var(--rule); }
+  ul.how b { color: var(--ink); font-weight: 600; }
+  ul.how span { color: var(--dim); }
+
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
+  @media (max-width: 700px) { .cols { grid-template-columns: 1fr; } }
+
+  footer {
+    margin-top: 96px; padding-top: 24px; border-top: 1px solid var(--rule);
+    color: var(--faint); font-size: 13px;
+    display: flex; flex-wrap: wrap; gap: 8px 24px;
+  }
+</style>
+</head>
+<body>
+<main>
+
+  <header>
+    <h1>plzebo<span class="cursor">_</span></h1>
+    <p class="tagline">Cost-parity bench for agent loops. Point it at two ways of getting the same task done and it measures which one delivers the outcome for less, in dollars and in minutes, and whether the gap is real or noise. Local. Your own keys or your own subscription. An agent can call it on itself.</p>
+    <div class="install"><span class="dollar">$</span> npx plzebo run spec.yaml</div>
+  </header>
+
+  <section>
+    <h2>A real receipt</h2>
+<div class="term"><span class="dim">$ plzebo run specs/flagship-pilot-01.yaml</span>
+
+<span class="hd">arm              n   success       $/run  $/success  time/succ  d$/success vs base [95% CI]  lift pts [95% CI]  verdict</span>
+<span class="hd">---------------  --  ------------  -----  ---------  ---------  ---------------------------  -----------------  -----------------</span>
+sonnet           19  19/19 (100%)  $1.37  <span class="ok">$1.37</span>      34.6s      <span class="ok">-$6.06 [-$6.41, -$5.77]</span>      0.0 [-9.8, +9.8]   <span class="ok">cheaper_at_parity</span>
+opus (baseline)  19  19/19 (100%)  $7.43  $7.43      42.5s      -                            -                  -
+time (sonnet): d time/success vs base <span class="ok">-7.9s [-13.8s, -2.7s]</span> <span class="dim">(wall-clock, paired)</span>
+do not claim (sonnet): a success-rate difference between the arms
+
+resolution: this run resolves success lifts larger than ~10 pts
+total metered spend: $167 <span class="dim">(pricing table 2026-07-17; tokens are ground truth)</span>
+
+<span class="dim">$ plzebo verify receipt.json</span>
+<span class="ok">VERIFIED</span>: spec hash, summaries, comparison family, and cost totals all recompute from the raw trial rows</div>
+    <p class="caption">Nineteen paired trials of the same two-bug Python fix. The cheaper model matched the expensive one 19 out of 19, at 81.6% lower cost per success, slightly faster. Single-task result; the receipt says so itself, and <code>plzebo verify</code> recomputes every number above from the raw trial rows it carries.</p>
+  </section>
+
+  <section>
+    <h2>It refuses first</h2>
+<div class="term"><span class="dim">$ plzebo run specs/flagship-pilot-01.yaml   # the K=3 pilot, same arms, same point estimates</span>
+
+sonnet  3  3/3 (100%)  $1.40  <span class="ok">-$6.43 [-$8.25, -$5.50]</span>  0.0 [-49, +49]  <span class="warn">inconclusive_need_more</span>
+<span class="warn">do not claim</span> (sonnet): success parity between the arms
+<span class="warn">do not claim</span> (sonnet): any cost-per-success or time-per-success comparison
+to confirm (sonnet): if observed rates hold, K=19 resolves the ±10pt margin <span class="dim">- plzebo extend --to-k 19 (est +$148)</span></div>
+    <p class="caption">The pilot showed the same 82% gap and plzebo refused to certify it at n=3. Every claim the data cannot support is printed as an explicit do-not-claim line, and an inconclusive run prices its own confirmation.</p>
+  </section>
+
+  <section>
+    <h2>How it measures</h2>
+    <ul class="how">
+      <li><b>Arms are whole loops.</b> <span>A shell command that runs an agent to completion, plus model rewrite rules applied at a local gateway. Loop code stays byte-identical across arms while every call, including the ones the CLI makes on its own, is mapped to the arm's model.</span></li>
+      <li><b>Every model call transits the meter.</b> <span>Arms hold placebo keys; the gateway swaps in real credentials upstream and records provider-reported tokens per call. Bypassing calls fail loudly, and a trial with zero metered calls is excluded, never counted.</span></li>
+      <li><b>Paired, interleaved, cache-cold.</b> <span>K pairs run back to back with coin-flipped arm order, prompt caching disabled, and a unique nonce per trial.</span></li>
+      <li><b>Grading never trusts the agent.</b> <span>The diff is filtered against protected paths, applied to a pristine checkout, and tested there. Editing the tests fails the trial.</span></li>
+      <li><b>Statistics refuse to overclaim.</b> <span>Exact McNemar with Holm correction, equivalence-gated parity, paired bootstrap for cost and time deltas, a five-success floor, and pre-registered censoring: timeouts count against the arm, infra failures never do.</span></li>
+      <li><b>Receipts are the artifact.</b> <span>Spec hash, every raw trial row, per-call tokens and status, the pricing table version, and a generated estimand. Anyone can recompute the verdict from the receipt alone.</span></li>
+    </ul>
+  </section>
+
+  <section class="cols">
+    <div>
+      <h2>Runs on what you already pay for</h2>
+      <p>Subscription passthrough meters a logged-in Claude Code with zero API credits: tokens are captured at the gateway and dollars are imputed at list rates, disclosed in the receipt. Or use API keys in placebo mode for the strongest metering guarantee. Any OpenAI-compatible server works as an upstream, per arm.</p>
+    </div>
+    <div>
+      <h2>Agents can call it</h2>
+      <p><code>npx plzebo-mcp</code> serves measure_start, measure_extend, measure_status, and measure_result over stdio. Starting a measurement is two-phase: estimate and confirm token first, spending nothing; trials run only when the token comes back. Budgets are mandatory and enforced at the gateway as a kill switch.</p>
+    </div>
+  </section>
+
+  <footer>
+    <span><a href="https://github.com/wkoverfield/plzebo">github</a></span>
+    <span><a href="https://www.npmjs.com/package/plzebo">npm</a></span>
+    <span><a href="https://registry.modelcontextprotocol.io/v0/servers?search=plzebo">mcp registry</a></span>
+    <span>MIT</span>
+    <span>by <a href="https://wkoverfield.com">Wilson Overfield</a></span>
+  </footer>
+
+</main>
+</body>
+</html>
