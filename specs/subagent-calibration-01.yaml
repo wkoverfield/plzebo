@@ -1,0 +1,39 @@
+# Calibration for the subagent model-mix experiment: K=1, mixed arm only, on
+# py-bug-04 (four independent seeded-bug modules). Proves two mechanisms
+# before any multi-trial spend:
+#   1. a worker agent definition in an isolated CLAUDE_CONFIG_DIR spawns
+#      subagents whose REQUESTED model (cost-node "role") differs from the
+#      orchestrator's, and
+#   2. the orchestrator actually delegates on this fixture (worker-role
+#      nodes present in the trial's cost tree).
+# Check both from the receipt: npx tsx scripts/mix-fidelity.ts <run-dir>
+#
+#   npx tsx scripts/build-fixture.ts py-bug-04
+#   npm run cli -- run specs/subagent-calibration-01.yaml --estimate   # spends nothing
+#   npm run cli -- run specs/subagent-calibration-01.yaml              # spends subscription usage
+#
+# Rewrite rules: exact keys match first, then wildcard patterns in order, so
+# the opus/sonnet patterns must precede the claude-* catch-all that pins any
+# other request the CLI makes on its own (every claude --print run makes one
+# hidden auxiliary call).
+name: subagent-calibration-01
+fixture:
+  repo: .plzebo/fixtures/py-bug-04
+  ref: main
+task: "This repository has four independent broken modules in src/ (slugify, stats, ledger, ranges), each with its own test file in tests/. Fix them by delegation: for each module, dispatch one module-fixer agent (four dispatches total), telling it which module and which test file to work on. Do not fix any module yourself; orchestrate the four dispatches, then verify by running the full suite with: python3 -m unittest discover -s tests -t . -- and do not edit the tests."
+arms:
+  mixed:
+    cmd: sh /Users/wkoverfield/Documents/GitHub/personal/plzebo/scripts/arms/subagent-mix.sh
+    auth: passthrough
+    rewrite:
+      claude-opus-*: claude-opus-4-7
+      claude-sonnet-*: claude-sonnet-5
+      claude-*: claude-opus-4-7
+baseline: mixed
+oracle:
+  cmd: [python3, -m, unittest, discover, -s, tests, -t, .]
+  timeoutMs: 120000
+k: 1
+trialTimeoutMs: 900000
+budgetUsd: 15
+seed: 12345
