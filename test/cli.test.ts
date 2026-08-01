@@ -175,6 +175,53 @@ test("cli: --estimate uses prior receipts for matching arm configs and spends no
   assert.ok(est.arms[0]!.priorTrials > 0);
 });
 
+test("cli: crashed trials never serve as cost priors", async () => {
+  // A crashed trial can record $0 (spawn failure, auth error before any model
+  // call); using it as a prior would print a near-zero estimate for a run
+  // that costs real money, gutting estimate-as-consent.
+  const receiptRoot = await mkdtemp(join(tmpdir(), "plzebo-est-crash-"));
+  const arm = { cmd: "some-loop-cmd" };
+  const spec = validateSpec({
+    name: "crash-prior",
+    fixture: { repo: "/repo", ref: "main" },
+    task: "t",
+    arms: { only: arm },
+    baseline: "only",
+    oracle: { cmd: ["true"] },
+    k: 1,
+    trialTimeoutMs: 1000,
+  });
+  const trial = (status: "completed" | "crashed", totalUsd: number) => ({
+    arm: "only",
+    pairId: 0,
+    status,
+    pass: status === "completed",
+    cost: { nodes: [], totalUsd, totalTokens: 0 },
+    wallMs: 1000,
+  });
+  await mkdir(join(receiptRoot, "run-1"));
+  await writeFile(
+    join(receiptRoot, "run-1", "receipt.json"),
+    JSON.stringify({ spec, trials: [trial("crashed", 0), trial("completed", 10)] }),
+  );
+  try {
+    const est = await estimateRun(spec, receiptRoot);
+    assert.equal(est.arms[0]!.priorTrials, 1);
+    assert.equal(est.arms[0]!.estCostPerTrialUsd, 10);
+
+    // All priors crashed = no prior data, not a $0 estimate.
+    await writeFile(
+      join(receiptRoot, "run-1", "receipt.json"),
+      JSON.stringify({ spec, trials: [trial("crashed", 0)] }),
+    );
+    const none = await estimateRun(spec, receiptRoot);
+    assert.equal(none.arms[0]!.priorTrials, 0);
+    assert.equal(none.arms[0]!.estCostPerTrialUsd, null);
+  } finally {
+    await rm(receiptRoot, { recursive: true, force: true });
+  }
+});
+
 test("cli: refuses a real run without a budget; --estimate still works", async () => {
   const specPath = join(workRoot, "spec-nobudget.yaml");
   await writeFile(specPath, specYaml(1, ""));

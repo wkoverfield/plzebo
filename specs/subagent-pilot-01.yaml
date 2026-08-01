@@ -1,0 +1,48 @@
+# Pilot: K=3 paired trials of the subagent model-mix loop on py-bug-04.
+# All three arms run the SAME command (opus orchestrator + a worker agent
+# definition requesting sonnet); they differ ONLY in rewrite rules, so the
+# comparison isolates what actually serves each role:
+#   mixed      orchestrator resolves to opus, workers to sonnet
+#   all_opus   every call resolves to opus (the incumbent baseline)
+#   all_sonnet every call resolves to sonnet (was the opus orchestrator needed?)
+# Wildcard rewrite rules match in order after exact keys, so specific
+# patterns precede each arm's claude-* catch-all, which pins the CLI's
+# hidden auxiliary call to the arm's mix.
+#
+# Validity check per trial (a mixed trial without worker calls measured a
+# solo run, not a mix): npx tsx scripts/mix-fidelity.ts <run-dir>
+#
+#   npx tsx scripts/build-fixture.ts py-bug-04
+#   npm run cli -- run specs/subagent-pilot-01.yaml --estimate   # spends nothing
+#   npm run cli -- run specs/subagent-pilot-01.yaml              # spends subscription usage
+name: subagent-pilot-01
+fixture:
+  repo: .plzebo/fixtures/py-bug-04
+  ref: main
+task: "This repository has four independent broken modules in src/ (slugify, stats, ledger, ranges), each with its own test file in tests/. Fix them by delegation: for each module, dispatch one module-fixer agent (four dispatches total), telling it which module and which test file to work on. Do not fix any module yourself; orchestrate the four dispatches, then verify by running the full suite with: python3 -m unittest discover -s tests -t . -- and do not edit the tests."
+arms:
+  mixed:
+    cmd: sh /Users/wkoverfield/Documents/GitHub/personal/plzebo/scripts/arms/subagent-mix.sh
+    auth: passthrough
+    rewrite:
+      claude-opus-*: claude-opus-4-7
+      claude-sonnet-*: claude-sonnet-5
+      claude-*: claude-opus-4-7
+  all_opus:
+    cmd: sh /Users/wkoverfield/Documents/GitHub/personal/plzebo/scripts/arms/subagent-mix.sh
+    auth: passthrough
+    rewrite:
+      claude-*: claude-opus-4-7
+  all_sonnet:
+    cmd: sh /Users/wkoverfield/Documents/GitHub/personal/plzebo/scripts/arms/subagent-mix.sh
+    auth: passthrough
+    rewrite:
+      claude-*: claude-sonnet-5
+baseline: all_opus
+oracle:
+  cmd: [python3, -m, unittest, discover, -s, tests, -t, .]
+  timeoutMs: 120000
+k: 3
+trialTimeoutMs: 900000
+budgetUsd: 120
+seed: 12345
