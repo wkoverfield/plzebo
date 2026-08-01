@@ -222,7 +222,11 @@ export async function estimateRun(spec: RunSpec, receiptRoot: string): Promise<R
         const sameFixture =
           receipt.spec.fixture.repo === spec.fixture.repo && receipt.spec.fixture.ref === spec.fixture.ref;
         for (const trial of receipt.trials) {
-          if (trial.arm === priorName) matches.push({ trial, sameFixture });
+          // Crashed trials never priced a full loop run (a spawn failure or
+          // auth error can record $0), so they would drag the estimate toward
+          // zero and defeat estimate-as-consent. Timeouts keep their spend and
+          // stay: they are graded failures that paid full price.
+          if (trial.arm === priorName && trial.status !== "crashed") matches.push({ trial, sameFixture });
         }
       }
     }
