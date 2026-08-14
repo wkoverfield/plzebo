@@ -1,6 +1,6 @@
 {
   "name": "plzebo",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "mcpName": "io.github.wkoverfield/plzebo",
   "description": "Cost-parity bench for agent loops: measure $/successful-outcome and time-to-outcome across model mixes and setups, locally, on your own keys or subscription.",
   "type": "module",

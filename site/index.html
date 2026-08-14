@@ -116,6 +116,26 @@ to confirm (sonnet): if observed rates hold, K=19 resolves the ±10pt margin <sp
   </section>
 
   <section>
+    <h2>It meters whole loops, not single calls</h2>
+<div class="term"><span class="dim">$ plzebo run specs/subagent-pilot-01.yaml   # then: plzebo extend receipt.json --to-k 19</span>
+
+<span class="hd">arm                  n   success       $/run   $/success  time/succ  d$/success vs base [95% CI]  lift pts [95% CI]  verdict</span>
+<span class="hd">-------------------  --  ------------  ------  ---------  ---------  ---------------------------  -----------------  ------------------------------</span>
+all_sonnet           12  12/12 (100%)  $2.80   <span class="ok">$2.80</span>      51.7s      <span class="ok">-$10.58 [-$11.55, -$9.69]</span>    0.0 [-16, +16]     <span class="warn">cheaper_but_success_unresolved</span>
+mixed                12  12/12 (100%)  $7.90   <span class="ok">$7.90</span>      54.3s      <span class="ok">-$5.50 [-$6.52, -$4.73]</span>      0.0 [-16, +16]     <span class="warn">cheaper_but_success_unresolved</span>
+all_opus (baseline)  11  11/11 (100%)  $13.41  $13.41     60.3s      -                            -                  -
+time (mixed): d time/success vs base <span class="ok">-5.6s [-11.4s, -0.1s]</span> <span class="dim">(wall-clock, paired)</span>
+excluded: all_opus had 8 crashed trial(s) <span class="dim">($3.23 spent); excluded from comparison, never hidden</span>
+<span class="warn">do not claim</span> (mixed): success parity between the arms
+
+<span class="dim">$ plzebo fidelity receipt.json</span>
+mixed pair 0: 16 worker call(s), <span class="ok">delegated</span>
+  claude-opus-4-7 -> claude-opus-4-7   <span class="dim">calls=6   in=328303  usd=5.0059</span>
+  claude-sonnet-5 -> claude-sonnet-5   <span class="dim">calls=16  in=509150  usd=1.5850</span></div>
+    <p class="caption">Three arms, one byte-identical loop: an orchestrator session that dispatches four subagent workers requesting a cheaper model, on a four-module bug-fix fixture. Only the gateway's rewrite rules differ per arm, so the mix is the sole variable. The mixed loop matched all-opus everything-green at 41% lower cost per success and faster; all-sonnet did it at 79% lower. A usage limit killed 7 of 19 pairs mid-run: excluded as infrastructure, disclosed in the receipt, and the reason success parity stays unresolved at n=12. <code>plzebo fidelity</code> shows, per trial, that worker calls really ran on the cheap model: the requested and resolved model of every call is in the receipt.</p>
+  </section>
+
+  <section>
     <h2>How it measures</h2>
     <ul class="how">
       <li><b>Arms are whole loops.</b> <span>A shell command that runs an agent to completion, plus model rewrite rules applied at a local gateway. Loop code stays byte-identical across arms while every call, including the ones the CLI makes on its own, is mapped to the arm's model.</span></li>

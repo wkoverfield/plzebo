@@ -61,6 +61,37 @@ Every run prints its cost estimate before the first trial. A run without a budge
 
 Two caveats for passthrough arms. A trial that bypasses the meter is excluded rather than falsely counted, but the tokens it consumed upstream are real; the receipt cannot see them. And a personal login carries personal agent configuration: instructions, hooks, and memory files travel with it, which can inflate costs and, for agents that act on standing instructions, cause writes outside the trial workspace. Prefer isolated-config templates when comparing loops rather than your own setup.
 
+## Model-mix arms (orchestrator and workers on different models)
+
+Every cost node in a receipt records two models: `role`, the model the loop REQUESTED, and `model`, what the arm's rewrite rules resolved it to. A loop that requests different models for different jobs (a main session on one model, subagents on another) therefore encodes its role structure into the receipt, and arms that share the same command can bind those roles differently through rewrites alone:
+
+```yaml
+arms:
+  mixed:
+    cmd: sh scripts/arms/subagent-mix.sh   # opus main session + a worker agent definition requesting sonnet
+    auth: passthrough
+    rewrite:
+      claude-opus-*: claude-opus-4-7       # orchestrator stays opus
+      claude-sonnet-*: claude-sonnet-5     # workers stay sonnet
+      claude-*: claude-opus-4-7            # catch-all LAST: wildcard rules match in order after exact keys
+  all_opus:
+    cmd: sh scripts/arms/subagent-mix.sh   # byte-identical loop; only the mapping differs
+    auth: passthrough
+    rewrite:
+      claude-*: claude-opus-4-7
+```
+
+The packaged `scripts/arms/subagent-mix.sh` shows the Claude Code shape: a headless session with an inline `--agents` definition whose worker requests a different model than the main session. Adapt the agent prompt and models to your task.
+
+A model-mix comparison is only valid when the loop actually delegated: a trial whose cost tree has no worker-role calls measured a solo run, not a mix.
+
+```
+npx plzebo fidelity <receipt.json|run-dir>        # per-trial requested -> resolved counts
+npx plzebo fidelity <run-dir> --worker "claude-haiku-*"
+```
+
+`fidelity` exits 1 if any completed trial never made a worker-role call, and prints each trial's call counts, tokens, and imputed spend grouped by requested and resolved model, so the mix an arm claims is checkable from its receipt.
+
 ## Providers
 
 The gateway speaks two wire formats: Anthropic and OpenAI-compatible, which covers most open-weight serving (Ollama, vLLM, OpenRouter, Together, and similar). Arms can override providers individually:

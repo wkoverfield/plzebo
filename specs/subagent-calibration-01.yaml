@@ -6,7 +6,7 @@
 #      orchestrator's, and
 #   2. the orchestrator actually delegates on this fixture (worker-role
 #      nodes present in the trial's cost tree).
-# Check both from the receipt: npx tsx scripts/mix-fidelity.ts <run-dir>
+# Check both from the receipt: npm run cli -- fidelity <run-dir>
 #
 #   npx tsx scripts/build-fixture.ts py-bug-04
 #   npm run cli -- run specs/subagent-calibration-01.yaml --estimate   # spends nothing

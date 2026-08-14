@@ -13,8 +13,9 @@
  */
 
 import { join } from "node:path";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { loadSpec, SpecError } from "./spec.ts";
+import { summarizeMixFidelity } from "./mixfidelity.ts";
 import { runExperiment, extendExperiment, type Receipt, type RunSpec } from "./runner.ts";
 import { estimateRun, renderEstimate, renderReceipt, fmtUsd } from "./report.ts";
 import { verifyReceipt, renderVerify } from "./verify.ts";
@@ -22,6 +23,7 @@ import { verifyReceipt, renderVerify } from "./verify.ts";
 const USAGE = `usage: plzebo run <spec.yaml|spec.json> [options]
        plzebo extend <receipt.json> --to-k <K> [options]
        plzebo verify <receipt.json>
+       plzebo fidelity <receipt.json|run-dir> [--worker <pattern>]
 
 run options:
   --estimate           print the cost estimate and exit; runs nothing, spends nothing
@@ -37,6 +39,12 @@ The budget applies to the NEW spend. Accepts run's options.
 
 verify recomputes a receipt's stats, verdicts, and cost totals from its raw
 trial rows and reports any divergence; exit 1 on mismatch.
+
+fidelity groups each trial's cost-tree nodes by requested model (role) ->
+resolved model and flags completed trials with zero worker-role calls: a
+model-mix trial whose loop never delegated measured a solo run, not a mix.
+Default --worker pattern: claude-sonnet-*. Exit 1 on any undelegated
+completed trial.
 `;
 
 interface CliIo {
@@ -110,6 +118,59 @@ export async function cliMain(argv: string[], io: CliIo): Promise<number> {
     const result = verifyReceipt(receipt);
     io.out(renderVerify(receiptPath, result));
     return result.ok ? 0 : 1;
+  }
+  if (command === "fidelity") {
+    let target: string | undefined;
+    let worker = "claude-sonnet-*";
+    for (let i = 0; i < rest.length; i++) {
+      const a = rest[i]!;
+      if (a === "--worker") {
+        const v = rest[++i];
+        if (!v) {
+          io.err(`--worker requires a pattern\n\n${USAGE}`);
+          return 2;
+        }
+        worker = v;
+      } else if (a.startsWith("-")) {
+        io.err(`unknown option: ${a}\n\n${USAGE}`);
+        return 2;
+      } else if (target === undefined) target = a;
+      else {
+        io.err(`unexpected argument: ${a}\n\n${USAGE}`);
+        return 2;
+      }
+    }
+    if (!target) {
+      io.err(`fidelity takes a receipt path or run directory\n\n${USAGE}`);
+      return 2;
+    }
+    let receipt: Receipt;
+    try {
+      let path = target;
+      if ((await stat(target)).isDirectory()) path = join(target, "receipt.json");
+      receipt = JSON.parse(await readFile(path, "utf8")) as Receipt;
+    } catch (err) {
+      io.err(`could not read receipt ${target}: ${String(err)}`);
+      return 1;
+    }
+    const rows = summarizeMixFidelity(receipt.trials, worker);
+    let undelegated = 0;
+    for (const row of rows) {
+      const crashed = row.status === "crashed";
+      const flag = row.delegated ? "delegated" : crashed ? "no worker calls (crashed, excluded)" : "NO WORKER CALLS";
+      io.out(`${row.arm} pair ${row.pairId}: ${row.workerCalls} worker call(s), ${flag}`);
+      for (const e of row.edges) {
+        io.out(
+          `  ${e.role} -> ${e.model}  calls=${e.calls}  in=${e.inputTokens}  out=${e.outputTokens}  usd=${e.usd.toFixed(4)}`,
+        );
+      }
+      if (!row.delegated && !crashed) undelegated += 1;
+    }
+    if (undelegated > 0) {
+      io.err(`${undelegated} completed trial(s) never delegated (no roles matching ${worker})`);
+      return 1;
+    }
+    return 0;
   }
   if (command === "extend") {
     const flags = parseRunArgs(rest);
