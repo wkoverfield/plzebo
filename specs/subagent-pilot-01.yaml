@@ -10,7 +10,7 @@
 # hidden auxiliary call to the arm's mix.
 #
 # Validity check per trial (a mixed trial without worker calls measured a
-# solo run, not a mix): npx tsx scripts/mix-fidelity.ts <run-dir>
+# solo run, not a mix): npm run cli -- fidelity <run-dir>
 #
 #   npx tsx scripts/build-fixture.ts py-bug-04
 #   npm run cli -- run specs/subagent-pilot-01.yaml --estimate   # spends nothing

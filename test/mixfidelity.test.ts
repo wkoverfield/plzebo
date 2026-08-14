@@ -77,6 +77,51 @@ test("worker pattern matches on the REQUESTED model even when rewrite resolved i
   assert.equal(row!.edges.find((e) => e.role === "claude-sonnet-5")!.model, "claude-opus-4-7");
 });
 
+test("cli fidelity: reads a run dir, tolerates crashed trials, fails on undelegated completed ones", async (t) => {
+  const { mkdtemp, mkdir, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { cliMain } = await import("../src/cli.ts");
+
+  const dir = await mkdtemp(join(tmpdir(), "plzebo-fidelity-cli-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const runDir = join(dir, "run-1");
+  await mkdir(runDir);
+
+  const makeIo = () => {
+    const out: string[] = [];
+    const err: string[] = [];
+    return {
+      out,
+      err,
+      io: { out: (s: string) => out.push(s), err: (s: string) => err.push(s), env: {}, cwd: dir },
+    };
+  };
+
+  // A crashed zero-call trial must not fail fidelity; it was never a mix measurement.
+  await writeFile(
+    join(runDir, "receipt.json"),
+    JSON.stringify({
+      trials: [
+        trial("mixed", 0, [node("claude-opus-4-7", "claude-opus-4-7"), node("claude-sonnet-5", "claude-sonnet-5")]),
+        { ...trial("mixed", 1, []), status: "crashed" },
+      ],
+    }),
+  );
+  const ok = makeIo();
+  assert.equal(await cliMain(["fidelity", runDir], ok.io), 0, ok.err.join("\n"));
+  assert.match(ok.out.join("\n"), /crashed, excluded/);
+
+  // A COMPLETED trial with no worker calls is the failure the command exists to catch.
+  await writeFile(
+    join(runDir, "receipt.json"),
+    JSON.stringify({ trials: [trial("mixed", 0, [node("claude-opus-4-7", "claude-opus-4-7")])] }),
+  );
+  const bad = makeIo();
+  assert.equal(await cliMain(["fidelity", runDir], bad.io), 1);
+  assert.match(bad.err.join("\n"), /never delegated/);
+});
+
 test("exact (non-wildcard) worker pattern requires equality", () => {
   const trials = [trial("mixed", 0, [node("claude-sonnet-5-20260101", "claude-sonnet-5-20260101")])];
   assert.equal(summarizeMixFidelity(trials, "claude-sonnet-5")[0]!.delegated, false);
